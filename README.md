@@ -34,6 +34,10 @@ Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB)
 - **Zone Animation Studio** builds frame-by-frame animations for the four keyboard zones (colours, duration, fades, loop, undo/redo) and can assign them to a slot.
 - 4-zone keyboards light whole zones, not single keys, so text and per-key drawings are not possible on them.
 - `legion-kb-rgb daemon` keeps the lighting and the shortcut working with the app closed; run it as a systemd user service (see the doc below).
+- **Super + Shift + Space** steps the keyboard brightness: Bright, Medium, Dim.
+- Each shortcut press shows a small translucent on-screen popup with the slot name or brightness level.
+- The daemon plays short lighting cues for the battery: a green sweep when the charger is plugged in, amber and red pulses at 20 %, 10 % and 5 %.
+- Zone animations also appear in the Profiles list, so they can be played with one click.
 
 See [docs/SHORTCUT_SLOTS_AND_ZONE_STUDIO.md](docs/SHORTCUT_SLOTS_AND_ZONE_STUDIO.md) for details.
 

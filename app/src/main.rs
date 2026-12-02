@@ -14,6 +14,10 @@ mod manager;
 mod persist;
 #[cfg(target_os = "linux")]
 mod shortcut_listener;
+#[cfg(target_os = "linux")]
+mod osd;
+#[cfg(target_os = "linux")]
+mod battery;
 mod tray;
 mod util;
 

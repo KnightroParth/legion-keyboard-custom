@@ -6,6 +6,7 @@ use std::{
 };
 
 use crate::{
+    hotkey_service::KeyboardBrightness,
     hotkey_slots::{default_slots, slots_from_profile_names, SlotTarget, SLOT_COUNT},
     manager::{custom_effect::CustomEffect, profile::Profile, zone_animation::ZoneAnimation},
 };
@@ -30,6 +31,9 @@ pub struct Settings {
     /// Name of the zone animation that was playing, so it resumes after restart.
     #[serde(default)]
     pub active_animation: Option<String>,
+    /// Keyboard-wide brightness level (Super + Shift + Space).
+    #[serde(default)]
+    pub keyboard_brightness: KeyboardBrightness,
 }
 
 impl Default for Settings {
@@ -43,6 +47,7 @@ impl Default for Settings {
             hotkey_slots: default_slots(),
             zone_animations: Vec::new(),
             active_animation: None,
+            keyboard_brightness: KeyboardBrightness::default(),
         }
     }
 }

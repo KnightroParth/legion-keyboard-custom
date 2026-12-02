@@ -15,6 +15,16 @@ use std::{
 use x11::xlib;
 
 pub const SHORTCUT_LABEL: &str = "Super + Space";
+pub const BRIGHTNESS_LABEL: &str = "Super + Shift + Space";
+
+/// Which shortcut was pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortcut {
+    /// Super + Space (or the keyboard-light key): next slot.
+    Cycle,
+    /// Super + Shift + Space: next brightness level.
+    Brightness,
+}
 /// How often the key state is read.
 pub const POLL_INTERVAL: Duration = Duration::from_millis(30);
 const GUARD: Duration = Duration::from_millis(250);
@@ -23,6 +33,7 @@ pub struct ShortcutListener {
     display: *mut xlib::Display,
     space: usize,
     supers: Vec<usize>,
+    shifts: Vec<usize>,
     kbd_light: usize,
     armed: bool,
     last_fire: Instant,
@@ -43,6 +54,7 @@ impl ShortcutListener {
         };
         let space = keycode_of("space");
         let supers: Vec<usize> = ["Super_L", "Super_R"].into_iter().map(keycode_of).filter(|&k| k != 0).collect();
+        let shifts: Vec<usize> = ["Shift_L", "Shift_R"].into_iter().map(keycode_of).filter(|&k| k != 0).collect();
         // Kept for keyboards whose firmware does report the backlight key.
         let kbd_light = keycode_of("XF86KbdLightOnOff");
         if space == 0 || supers.is_empty() {
@@ -55,15 +67,16 @@ impl ShortcutListener {
             display,
             space,
             supers,
+            shifts,
             kbd_light,
             armed: true,
             last_fire: Instant::now() - Duration::from_secs(1),
         })
     }
 
-    /// Read the key state once. Returns true exactly once per press of the shortcut:
+    /// Read the key state once. Reports each press of a shortcut exactly once:
     /// it re-arms only after the keys are released, plus a short guard time.
-    pub fn poll(&mut self) -> bool {
+    pub fn poll(&mut self) -> Option<Shortcut> {
         let mut keymap = [0 as c_char; 32];
         unsafe {
             xlib::XQueryKeymap(self.display, keymap.as_mut_ptr());
@@ -75,12 +88,13 @@ impl ShortcutListener {
         if pressed && self.armed && self.last_fire.elapsed() >= GUARD {
             self.armed = false;
             self.last_fire = Instant::now();
-            return true;
+            let shift = self.shifts.iter().any(|&k| is_down(k));
+            return Some(if combo && shift { Shortcut::Brightness } else { Shortcut::Cycle });
         }
         if !pressed && !is_down(self.space) {
             self.armed = true;
         }
-        false
+        None
     }
 }
 

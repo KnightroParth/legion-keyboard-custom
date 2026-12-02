@@ -7,6 +7,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     hotkey_slots::{next_action, CycleAction, SlotTarget},
     manager::ManagerHandle,
@@ -14,6 +16,55 @@ use crate::{
 };
 
 pub type SharedSettings = Arc<Mutex<Settings>>;
+
+/// Keyboard-wide brightness, stepped with Super + Shift + Space. `Full` leaves each profile's own
+/// Low/High setting alone; `Medium` forces the hardware's Low level; `Dim` also scales the colours.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum KeyboardBrightness {
+    Dim,
+    Medium,
+    #[default]
+    Full,
+}
+
+impl KeyboardBrightness {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Full => Self::Medium,
+            Self::Medium => Self::Dim,
+            Self::Dim => Self::Full,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dim => "Dim",
+            Self::Medium => "Medium",
+            Self::Full => "Bright",
+        }
+    }
+
+    /// Make every following report to the keyboard use this level.
+    pub fn apply(self) {
+        legion_rgb_driver::set_output_level(match self {
+            Self::Dim => 0,
+            Self::Medium => 1,
+            Self::Full => 2,
+        });
+    }
+}
+
+/// One Super + Shift + Space press: next brightness level, re-sent to the keyboard. Does not save.
+pub fn step_brightness(settings: &mut Settings, manager: Option<&ManagerHandle>) -> String {
+    settings.keyboard_brightness = settings.keyboard_brightness.next();
+    settings.keyboard_brightness.apply();
+    if let Some(m) = manager {
+        if !settings.lighting_off {
+            restore(settings, m);
+        }
+    }
+    format!("brightness {}", settings.keyboard_brightness.label())
+}
 
 pub fn target_exists(settings: &Settings, target: &SlotTarget) -> bool {
     match target {
@@ -158,5 +209,19 @@ mod tests {
         assert_eq!(s.active_animation, None);
         assert_eq!(cycle(&mut s, None), "lighting Off");
         assert_eq!(cycle(&mut s, None), "slot 1 -> Circuit");
+    }
+
+    #[test]
+    fn brightness_steps_down_then_wraps_and_persists() {
+        let mut s = settings();
+        let seen: Vec<String> = (0..4).map(|_| step_brightness(&mut s, None)).collect();
+        assert_eq!(seen, ["brightness Medium", "brightness Dim", "brightness Bright", "brightness Medium"]);
+        let reloaded: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(reloaded.keyboard_brightness, KeyboardBrightness::Medium);
+        // Older settings files without the field keep full brightness.
+        let mut v = serde_json::to_value(&s).unwrap();
+        v.as_object_mut().unwrap().remove("keyboard_brightness");
+        assert_eq!(serde_json::from_value::<Settings>(v).unwrap().keyboard_brightness, KeyboardBrightness::Full);
+        KeyboardBrightness::Full.apply();
     }
 }

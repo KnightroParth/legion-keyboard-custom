@@ -30,6 +30,51 @@ also still reacts to `XF86KbdLightOnOff`, in case firmware ever reports that key
 GNOME binds `<Super>space` to `switch-input-source`. With a single input source (`us`) that binding has
 no visible effect, so it was left unchanged.
 
+## Keyboard brightness (Super + Shift + Space)
+
+The hardware has two brightness levels (byte 4 of the `0xCC` report: 1 = Low, 2 = High). A third,
+dimmer level is made by scaling the colour bytes of the same report. No other report is used.
+
+| Level | Brightness byte | Colours |
+|---|---|---|
+| Bright (default) | the profile's own Low/High | unchanged |
+| Medium | Low | unchanged |
+| Dim | Low | scaled to 30 % |
+
+Super + Shift + Space steps Bright → Medium → Dim → Bright. The level applies on top of every profile,
+software effect and zone animation, is saved as `keyboard_brightness`, and is also selectable in the
+Shortcut Slots tab. Firmware-animated effects (Wave, Smooth) carry no colour bytes, so Dim looks like
+Medium for them.
+
+## On-screen popup
+
+Each shortcut press shows a small translucent popup at the bottom centre of the screen (slot name with
+its colour and position, or the brightness level), then fades out after about 1.5 s. GNOME does not let
+other programs use its own OSD (`ShowOSD is not allowed`), so `app/src/osd.rs` draws one: an
+override-redirect 32-bit ARGB X11 window with an empty input shape, so it never takes focus and clicks
+pass through it.
+
+## Battery lighting cues (daemon)
+
+The daemon watches the charger and battery through `/sys/class/power_supply` (devices found by
+their `type`, no privileges). Kernel uevents (`NETLINK_KOBJECT_UEVENT`) make it react as soon as
+the firmware reports a change; a 10 s poll is the fallback. On this laptop the firmware itself
+reports a plug or unplug about 1.3 s after it happens, and the daemon reacts ~0.3 s later.
+
+| Event | Keyboard | Popup |
+|---|---|---|
+| Charger plugged in | green fill sweeping zone 1 → 4, hold, fade | "Charging · 64% · stops at 80%" |
+| Charger unplugged | (no cue) | "On battery · 64%" |
+| Battery reaches 20 % / 10 % / 5 % while discharging | 3 amber / red pulses | "Battery low · 10%" |
+
+Each warning shows once per discharge. With RGB Off the popup still appears but the keyboard stays
+dark. The normal lighting is restored when the cue ends.
+
+The charge limit shown when plugging in comes from the kernel's `charge_control_end_threshold`
+if the driver has one, otherwise from the charge type (`Long_Life` = Lenovo conservation mode,
+a fixed 80 % stop). A file named by `LEGION_CHARGE_LIMIT_FILE`, holding a number, overrides both,
+for setups that emulate another limit.
+
 ## Background service (works with the app closed)
 
 `legion-kb-rgb daemon` runs without a window. It restores the saved lighting at login, plays
@@ -132,5 +177,7 @@ defaults are used, instead of being silently overwritten.
 | `app/src/gui/zone_studio.rs` | Zone Animation Studio tab |
 | `app/src/gui/keyboard_preview.rs` | Keyboard drawing and swatches |
 | `app/src/gui/mod.rs` | Tabs, Super + Space listener, slot apply / cycle / restore |
+| `app/src/osd.rs` | On-screen popup for the shortcuts and battery events |
+| `app/src/battery.rs` | Charger/battery watcher, uevent listener and the cue animations (unit tested) |
 
 The driver, HID backend (`linux-static-hidraw`), device filter and udev rule are unchanged.

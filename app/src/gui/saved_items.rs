@@ -1,7 +1,7 @@
 use eframe::egui::{Context, CornerRadius, Frame, RichText, ScrollArea, Ui};
 use egui_modal::Modal;
 
-use crate::manager::{custom_effect::CustomEffect, profile::Profile};
+use crate::manager::{custom_effect::CustomEffect, profile::Profile, zone_animation::ZoneAnimation};
 
 use super::{style::Theme, LoadedEffect, State};
 
@@ -122,7 +122,14 @@ impl SavedItems {
         }
     }
 
-    pub fn show(&mut self, ctx: &Context, ui: &mut Ui, current_profile: &mut Profile, loaded_effect: &mut LoadedEffect, theme: &Theme, changed: &mut bool) {
+    /// Shows the saved profiles (followed by the zone animations) or the custom effects.
+    /// Returns the zone animation the user clicked, if any.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        &mut self, ctx: &Context, ui: &mut Ui, current_profile: &mut Profile, loaded_effect: &mut LoadedEffect, theme: &Theme, changed: &mut bool, animations: &[ZoneAnimation],
+        active_animation: Option<&str>,
+    ) -> Option<ZoneAnimation> {
+        let mut clicked_animation = None;
         ui.scope(|ui: &mut Ui| {
             ui.style_mut().spacing.item_spacing = theme.spacing.default;
 
@@ -141,18 +148,32 @@ impl SavedItems {
 
                 ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| match self.tab {
                     Tab::Profiles => {
-                        if self.profiles.is_empty() {
+                        if self.profiles.is_empty() && animations.is_empty() {
                             ui.centered_and_justified(|ui| ui.label("No profiles added"));
                         } else {
                             ui.horizontal_wrapped(|ui| {
                                 for prof in self.profiles.iter() {
                                     let name = prof.name.as_deref().unwrap_or("Unnamed");
-                                    if ui.selectable_value(current_profile, prof.clone(), name).clicked() {
+                                    let selected = active_animation.is_none() && current_profile == prof;
+                                    if ui.selectable_label(selected, name).clicked() {
+                                        *current_profile = prof.clone();
                                         *changed = true;
                                         loaded_effect.state = State::None;
                                     };
                                 }
                             });
+                            if !animations.is_empty() {
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("Zone animations (edit in the Zone Animation Studio tab)").small().weak());
+                                ui.horizontal_wrapped(|ui| {
+                                    for animation in animations {
+                                        let selected = active_animation == Some(animation.name.as_str());
+                                        if ui.selectable_label(selected, format!("🎞 {}", animation.name)).clicked() {
+                                            clicked_animation = Some(animation.clone());
+                                        }
+                                    }
+                                });
+                            }
                         }
                     }
                     Tab::CustomEffects => {
@@ -174,5 +195,6 @@ impl SavedItems {
                 });
             });
         });
+        clicked_animation
     }
 }

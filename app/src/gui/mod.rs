@@ -23,7 +23,7 @@ use tray_icon::menu::MenuEvent;
 use crate::{
     cli::OutputType,
     enums::Effects,
-    hotkey_service::{self, SharedSettings},
+    hotkey_service::{self, KeyboardBrightness, SharedSettings},
     hotkey_slots::{SlotTarget, SLOT_COUNT},
     manager::{self, custom_effect::CustomEffect, profile::Profile, show_effect_ui, zone_animation::ZoneAnimation, EffectManager, ManagerCreationError},
     persist::Settings,
@@ -105,6 +105,7 @@ pub struct App {
     zone_animations: Vec<ZoneAnimation>,
     /// Zone animation currently playing on the keyboard, if any.
     active_animation: Option<String>,
+    keyboard_brightness: KeyboardBrightness,
     /// Persisted state shared with the hotkey thread (source of truth for saving).
     shared: SharedSettings,
     /// Saved profile loaded into the Controls tab via a slot's Edit button.
@@ -198,7 +199,9 @@ impl App {
             hotkey_slots,
             zone_animations,
             active_animation,
+            keyboard_brightness,
         } = settings;
+        keyboard_brightness.apply();
 
         let gui_tx_c = gui_tx.clone();
         // Default app state
@@ -220,6 +223,7 @@ impl App {
             hotkey_slots,
             zone_animations,
             active_animation: None,
+            keyboard_brightness,
             shared: Arc::new(std::sync::Mutex::new(Settings::default())),
             editing_profile: None,
 
@@ -309,12 +313,23 @@ impl App {
                     }
                 };
                 eprintln!("Legion RGB: listening for {SHORTCUT_LABEL}.");
+                let osd = crate::osd::Osd::spawn();
                 loop {
-                    if listener.poll() {
-                        // Cycle right here, independent of whether the GUI is drawing.
+                    if let Some(shortcut) = listener.poll() {
+                        // Act right here, independent of whether the GUI is drawing.
                         let result = {
                             let mut settings = shared.lock().unwrap();
-                            let result = hotkey_service::cycle(&mut settings, handle.as_ref());
+                            let (result, popup) = match shortcut {
+                                crate::shortcut_listener::Shortcut::Cycle => {
+                                    let r = hotkey_service::cycle(&mut settings, handle.as_ref());
+                                    (r, crate::osd::OsdContent::for_cycle(&settings))
+                                }
+                                crate::shortcut_listener::Shortcut::Brightness => {
+                                    let r = hotkey_service::step_brightness(&mut settings, handle.as_ref());
+                                    (r, crate::osd::OsdContent::for_brightness(&settings))
+                                }
+                            };
+                            osd.show(popup);
                             settings.save();
                             result
                         };
@@ -520,6 +535,7 @@ impl App {
             hotkey_slots: self.hotkey_slots.clone(),
             zone_animations: self.zone_animations.clone(),
             active_animation: self.active_animation.clone(),
+            keyboard_brightness: self.keyboard_brightness,
         };
         if save_to_disk {
             shared.save();
@@ -533,6 +549,7 @@ impl App {
         self.hotkey_cycle_index = shared.hotkey_cycle_index;
         self.lighting_off = shared.lighting_off;
         self.active_animation = shared.active_animation.clone();
+        self.keyboard_brightness = shared.keyboard_brightness;
         self.loaded_effect.state = State::None;
         self.state_changed = false;
         self.skip_hotkey_index_sync = false;
@@ -572,7 +589,23 @@ impl App {
 
                 self.show_effect_ui(ui);
 
-                self.saved_items.show(ctx, ui, &mut self.current_profile, &mut self.loaded_effect, &self.theme, &mut self.state_changed);
+                let clicked = self.saved_items.show(
+                    ctx,
+                    ui,
+                    &mut self.current_profile,
+                    &mut self.loaded_effect,
+                    &self.theme,
+                    &mut self.state_changed,
+                    &self.zone_animations,
+                    self.active_animation.as_deref(),
+                );
+                if let Some(animation) = clicked {
+                    let name = animation.name.clone();
+                    self.play_animation(animation);
+                    // Keep Super + Space continuing from this animation if it sits in a slot.
+                    self.hotkey_cycle_index = self.hotkey_slots.iter().position(|slot| matches!(slot, SlotTarget::Animation(n) if *n == name));
+                    self.push(true);
+                }
             });
 
             ui.vertical_centered_justified(|ui| {
@@ -629,6 +662,26 @@ impl App {
     }
 
     fn show_slots_tab(&mut self, ui: &mut eframe::egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Keyboard brightness:");
+            let mut level = self.keyboard_brightness;
+            for option in [KeyboardBrightness::Dim, KeyboardBrightness::Medium, KeyboardBrightness::Full] {
+                ui.selectable_value(&mut level, option, option.label());
+            }
+            #[cfg(target_os = "linux")]
+            ui.label(RichText::new(format!("({} steps through these)", crate::shortcut_listener::BRIGHTNESS_LABEL)).weak());
+            if level != self.keyboard_brightness {
+                self.keyboard_brightness = level;
+                level.apply();
+                if !self.lighting_off {
+                    if let Some(manager) = self.manager.as_ref() {
+                        hotkey_service::restore(&self.shared.lock().unwrap(), &manager.handle());
+                    }
+                }
+                self.push(true);
+            }
+        });
+        ui.add_space(4.0);
         let action = self.slot_manager.show(
             ui,
             &self.hotkey_slots,
