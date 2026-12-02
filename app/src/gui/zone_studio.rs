@@ -222,7 +222,7 @@ impl ZoneStudio {
                     }
                 }
             });
-            ui.menu_button("New ▾", |ui| {
+            ui.menu_button("New...", |ui| {
                 let base = unique_name("New animation", animations);
                 if ui.button("Chase (one zone at a time)").clicked() {
                     self.new_from(template_chase(base.clone()));
@@ -315,7 +315,7 @@ impl ZoneStudio {
                 self.draft.frames.insert(at, ZoneFrame::default());
                 self.frame = at;
             }
-            if ui.add_enabled(!self.draft.frames.is_empty(), egui::Button::new("⧉ Duplicate")).clicked() {
+            if ui.add_enabled(!self.draft.frames.is_empty(), egui::Button::new("Duplicate frame")).clicked() {
                 self.snapshot(None);
                 let copy = self.draft.frames[self.frame];
                 self.draft.frames.insert(self.frame + 1, copy);
@@ -341,10 +341,10 @@ impl ZoneStudio {
                 self.frame += 1;
             }
             ui.separator();
-            if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("↶ Undo")).clicked() {
+            if ui.add_enabled(!self.undo.is_empty(), egui::Button::new("Undo")).clicked() {
                 self.undo();
             }
-            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("↷ Redo")).clicked() {
+            if ui.add_enabled(!self.redo.is_empty(), egui::Button::new("Redo")).clicked() {
                 self.redo();
             }
         });
@@ -355,7 +355,7 @@ impl ZoneStudio {
                         .scope(|ui| {
                             ui.vertical(|ui| {
                                 keyboard_preview::swatches(ui, &frame.rgb_array(), 12.0);
-                                let fade = if frame.fade { " ⇢" } else { "" };
+                                let fade = if frame.fade { " fade" } else { "" };
                                 ui.selectable_label(i == self.frame && self.preview_started.is_none(), format!("#{} {}ms{fade}", i + 1, frame.duration_ms))
                             })
                             .inner
@@ -393,7 +393,7 @@ impl ZoneStudio {
                 }
             });
             ui.horizontal(|ui| {
-                ui.toggle_value(&mut self.paint_mode, "🖌 Paint mode")
+                ui.toggle_value(&mut self.paint_mode, "Paint mode")
                     .on_hover_text("When on, clicking a key fills its zone with the brush colour");
                 ui.color_edit_button_srgb(&mut self.brush);
                 if ui.button("Fill all zones").clicked() {
@@ -405,7 +405,7 @@ impl ZoneStudio {
                     edit_key = Some((self.frame, 21));
                 }
                 if let (Some(z), false) = (self.zone, self.paint_mode) {
-                    if ui.button(format!("Brush → zone {}", z + 1)).clicked() {
+                    if ui.button(format!("Brush to zone {}", z + 1)).clicked() {
                         edited.zones[z] = self.brush;
                         edit_key = Some((self.frame, 30 + z));
                     }

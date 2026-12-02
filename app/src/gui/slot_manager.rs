@@ -53,7 +53,7 @@ impl SlotManager {
         let mut action = None;
         let draft = self.draft.get_or_insert_with(|| saved.clone());
 
-        ui.label(RichText::new(format!("{shortcut_label} cycles: slot 1 → 2 → 3 → 4 → RGB Off → slot 1")).strong());
+        ui.label(RichText::new(format!("{shortcut_label} cycles: slot 1, 2, 3, 4, then RGB Off, then back to slot 1")).strong());
         ui.small("Slots point to saved profiles or zone animations. Changing a slot never changes or deletes the item itself.");
         ui.add_space(4.0);
 

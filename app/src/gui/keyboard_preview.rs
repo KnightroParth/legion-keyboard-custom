@@ -155,7 +155,7 @@ const ROWS: [(f32, Row); 6] = [
     ),
 ];
 
-const TOTAL_UNITS: f32 = 19.5;
+const TOTAL_UNITS: f32 = 19.7;
 const GAP: f32 = 0.12;
 
 pub const ZONE_NAMES: [&str; 4] = ["Zone 1 · left", "Zone 2 · centre-left", "Zone 3 · centre-right", "Zone 4 · numpad"];
