@@ -77,6 +77,20 @@ pub fn cycle(settings: &mut Settings, manager: Option<&ManagerHandle>) -> String
     }
 }
 
+/// Put the keyboard back into the saved state (Off, a zone animation, or the current profile).
+pub fn restore(settings: &Settings, manager: &ManagerHandle) -> String {
+    if settings.lighting_off {
+        manager.turn_off();
+        return "RGB Off".into();
+    }
+    if let Some(animation) = settings.active_animation.as_ref().and_then(|n| settings.zone_animations.iter().find(|a| &a.name == n)) {
+        manager.zone_animation(animation.clone());
+        return format!("zone animation '{}'", animation.name);
+    }
+    manager.set_profile(settings.current_profile.clone());
+    format!("profile '{}'", settings.current_profile.name.as_deref().unwrap_or("unnamed"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

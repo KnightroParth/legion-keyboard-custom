@@ -2,10 +2,6 @@ use std::{process, thread, time::Duration};
 
 #[cfg(not(target_os = "linux"))]
 use device_query::{DeviceQuery, Keycode};
-#[cfg(target_os = "linux")]
-use std::{ffi::CString, os::raw::c_char, ptr};
-#[cfg(target_os = "linux")]
-use x11::xlib;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -51,9 +47,37 @@ mod slot_manager;
 pub mod style;
 mod zone_studio;
 
-/// Shortcut that drives the slot cycle. Fn + Space is consumed by the keyboard
-/// firmware on this laptop and never reaches Linux, so Super + Space is used.
-pub const SHORTCUT_LABEL: &str = "Super + Space";
+/// Shortcut that drives the slot cycle (see `shortcut_listener`).
+#[cfg(target_os = "linux")]
+pub use crate::shortcut_listener::SHORTCUT_LABEL;
+#[cfg(not(target_os = "linux"))]
+pub const SHORTCUT_LABEL: &str = "Left Meta + Right Alt";
+
+/// Take the keyboard; if the background daemon holds it, ask it to hand over.
+fn acquire_manager() -> error_stack::Result<EffectManager, ManagerCreationError> {
+    let first = EffectManager::new(manager::OperationMode::Gui);
+    #[cfg(target_os = "linux")]
+    {
+        let busy = |r: &error_stack::Result<EffectManager, ManagerCreationError>| r.as_ref().err().is_some_and(|e| *e.current_context() == ManagerCreationError::InstanceAlreadyRunning);
+        if busy(&first) {
+            let request = crate::daemon::request_path();
+            if std::fs::write(&request, b"").is_ok() {
+                let mut result = first;
+                for _ in 0..25 {
+                    thread::sleep(Duration::from_millis(200));
+                    result = EffectManager::new(manager::OperationMode::Gui);
+                    if !busy(&result) {
+                        break;
+                    }
+                }
+                // Nobody took the request (e.g. another window owns the keyboard): withdraw it.
+                let _ = std::fs::remove_file(&request);
+                return result;
+            }
+        }
+    }
+    first
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MainTab {
@@ -154,7 +178,7 @@ impl App {
     pub fn new(output: OutputType, has_tray: Arc<AtomicBool>, visible: Arc<AtomicBool>) -> Self {
         let (gui_tx, gui_rx) = crossbeam_channel::unbounded::<GuiMessage>();
 
-        let manager_result = EffectManager::new(manager::OperationMode::Gui);
+        let manager_result = acquire_manager();
 
         let instance_not_unique = if let Err(err) = &manager_result {
             &ManagerCreationError::InstanceAlreadyRunning == err.current_context()
@@ -277,49 +301,16 @@ impl App {
         if self.manager.is_some() {
             #[cfg(target_os = "linux")]
             thread::spawn(move || {
-                // Fn + Space is handled inside the keyboard firmware and never reaches Linux
-                // (verified with evdev/hidraw/XI2 captures), so the cycle uses Super + Space.
-                // XQueryKeymap reads global key state, so this works while the window is hidden
-                // and does not need any key grab or input-device permission.
-                let display = unsafe { xlib::XOpenDisplay(ptr::null()) };
-                if display.is_null() {
-                    eprintln!("Legion RGB: could not open X11 display; {SHORTCUT_LABEL} hotkey unavailable.");
-                    return;
-                }
-
-                let keycode_of = |name: &str| -> usize {
-                    let name = CString::new(name).unwrap();
-                    unsafe { xlib::XKeysymToKeycode(display, xlib::XStringToKeysym(name.as_ptr())) as usize }
+                let mut listener = match crate::shortcut_listener::ShortcutListener::open() {
+                    Ok(l) => l,
+                    Err(e) => {
+                        eprintln!("Legion RGB: {e}; {SHORTCUT_LABEL} hotkey unavailable.");
+                        return;
+                    }
                 };
-                let space = keycode_of("space");
-                let supers: Vec<usize> = ["Super_L", "Super_R"].into_iter().map(keycode_of).filter(|&k| k != 0).collect();
-                // Kept for keyboards whose firmware does report the backlight key.
-                let kbd_light = keycode_of("XF86KbdLightOnOff");
-                if space == 0 || supers.is_empty() {
-                    eprintln!("Legion RGB: Super/Space keys are not mapped in this X11 session; hotkey unavailable.");
-                    unsafe {
-                        xlib::XCloseDisplay(display);
-                    }
-                    return;
-                }
                 eprintln!("Legion RGB: listening for {SHORTCUT_LABEL}.");
-
-                let is_down = |keymap: &[c_char; 32], code: usize| code != 0 && (keymap[code / 8] as u8 & (1u8 << (code % 8))) != 0;
-                // Armed again only once the combination is fully released, plus a short guard
-                // time, so one press is exactly one step.
-                let mut armed = true;
-                let mut last_fire = std::time::Instant::now() - Duration::from_secs(1);
                 loop {
-                    let mut keymap = [0 as c_char; 32];
-                    unsafe {
-                        xlib::XQueryKeymap(display, keymap.as_mut_ptr());
-                    }
-
-                    let combo = is_down(&keymap, space) && supers.iter().any(|&k| is_down(&keymap, k));
-                    let pressed = combo || is_down(&keymap, kbd_light);
-                    if pressed && armed && last_fire.elapsed() >= Duration::from_millis(250) {
-                        armed = false;
-                        last_fire = std::time::Instant::now();
+                    if listener.poll() {
                         // Cycle right here, independent of whether the GUI is drawing.
                         let result = {
                             let mut settings = shared.lock().unwrap();
@@ -330,10 +321,8 @@ impl App {
                         eprintln!("Legion RGB hotkey: {result}");
                         let _ = gui_tx_c.send(GuiMessage::HotkeyApplied);
                         ctx.request_repaint();
-                    } else if !pressed && !is_down(&keymap, space) {
-                        armed = true;
                     }
-                    thread::sleep(Duration::from_millis(30));
+                    thread::sleep(crate::shortcut_listener::POLL_INTERVAL);
                 }
             });
 

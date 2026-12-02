@@ -2,6 +2,8 @@
 #![cfg_attr(test, windows_subsystem = "console")]
 
 mod cli;
+#[cfg(target_os = "linux")]
+mod daemon;
 #[cfg(target_os = "windows")]
 mod console;
 mod enums;
@@ -10,6 +12,8 @@ mod hotkey_service;
 mod hotkey_slots;
 mod manager;
 mod persist;
+#[cfg(target_os = "linux")]
+mod shortcut_listener;
 mod tray;
 mod util;
 
@@ -91,6 +95,13 @@ fn init() -> Result<()> {
             Ok(())
         }
         GuiCommand::Exit => Ok(()),
+        GuiCommand::Daemon => {
+            #[cfg(target_os = "linux")]
+            daemon::run();
+            #[cfg(not(target_os = "linux"))]
+            eprintln!("The background service is only available on Linux.");
+            Ok(())
+        }
     }
 }
 

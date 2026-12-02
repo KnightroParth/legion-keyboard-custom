@@ -33,6 +33,7 @@ Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB)
 - **Super + Space** (Linux, X11) cycles four configurable slots, then turns the lighting off, then starts again at slot 1. Each slot can be a saved profile or a zone animation. It works while the window is hidden in the tray.
 - **Zone Animation Studio** builds frame-by-frame animations for the four keyboard zones (colours, duration, fades, loop, undo/redo) and can assign them to a slot.
 - 4-zone keyboards light whole zones, not single keys, so text and per-key drawings are not possible on them.
+- `legion-kb-rgb daemon` keeps the lighting and the shortcut working with the app closed; run it as a systemd user service (see the doc below).
 
 See [docs/SHORTCUT_SLOTS_AND_ZONE_STUDIO.md](docs/SHORTCUT_SLOTS_AND_ZONE_STUDIO.md) for details.
 

@@ -30,6 +30,44 @@ also still reacts to `XF86KbdLightOnOff`, in case firmware ever reports that key
 GNOME binds `<Super>space` to `switch-input-source`. With a single input source (`us`) that binding has
 no visible effect, so it was left unchanged.
 
+## Background service (works with the app closed)
+
+`legion-kb-rgb daemon` runs without a window. It restores the saved lighting at login, plays
+software effects and zone animations, and handles Super + Space. Only one process can drive the
+keyboard, so the daemon and the app take turns:
+
+- When the app opens, it asks the daemon to hand over the keyboard (it takes about 1 s).
+- When the app quits or crashes, the daemon takes the keyboard back within ~2 s and restores
+  whatever state the app left (profile, zone animation or Off).
+
+Install it as a systemd user service so it starts at every login and restarts if it fails:
+
+```ini
+# ~/.config/systemd/user/legion-kb-rgb.service
+[Unit]
+Description=Legion RGB keyboard service (restores lighting, Super+Space slot cycle)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Environment=LEGION_KEYBOARD_CONFIG=%h/.config/legion-keyboard-control/settings.json
+ExecStart=/path/to/legion-kb-rgb daemon
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target
+```
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now legion-kb-rgb.service
+journalctl --user -u legion-kb-rgb -f   # log
+```
+
+Do not also autostart the app with `--gui --hideWindow`; the daemon replaces that.
+Before login (at the login screen) no user service runs, so the keyboard shows its firmware default.
+
 ## Shortcut Slots tab
 
 ![Shortcut Slots tab](screenshots/shortcut-slots.png)

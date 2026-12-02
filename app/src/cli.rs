@@ -93,6 +93,10 @@ enum Commands {
         #[arg(short, long)]
         path: PathBuf,
     },
+
+    /// Run in the background without a window: restores the lighting and handles the
+    /// Super + Space slot cycle. Hands the keyboard to the app while the app is open.
+    Daemon,
 }
 
 fn parse_colors(arg: &str) -> std::result::Result<[u8; 12], String> {
@@ -119,6 +123,9 @@ pub enum CliOutput {
 
     /// CLI arguments were passed
     Cli(OutputType),
+
+    /// Run the headless background service
+    Daemon,
 }
 
 pub enum GuiCommand {
@@ -127,6 +134,9 @@ pub enum GuiCommand {
 
     /// Close the program as the CLI was invoked
     Exit,
+
+    /// Run the headless background service
+    Daemon,
 }
 
 /// What instruction was received through the CLI
@@ -153,6 +163,7 @@ pub fn try_cli() -> Result<GuiCommand, CliError> {
             Ok(GuiCommand::Start { hide_window, output_type })
         }
         CliOutput::Cli(output_type) => handle_cli_output(output_type),
+        CliOutput::Daemon => Ok(GuiCommand::Daemon),
     }
 }
 
@@ -245,6 +256,8 @@ fn parse_cli() -> Result<CliOutput, CliError> {
                     output_type: OutputType::Profile(profile),
                 });
             }
+
+            Commands::Daemon => return Ok(CliOutput::Daemon),
 
             Commands::CustomEffect { path } => {
                 let effect = CustomEffect::from_file(&path).change_context(CliError)?;
