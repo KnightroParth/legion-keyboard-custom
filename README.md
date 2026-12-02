@@ -23,6 +23,19 @@ Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB)
 - **Fire / Ocean Wave / Meteor**: Environmental effects.
 - **Pomodoro**: Productivity timer.
 
+## Screenshots
+
+| Effects & Profiles | Shortcut Slots | Zone Animation Studio |
+|---|---|---|
+| ![Effects and profiles](docs/screenshots/effects-and-profiles.png) | ![Shortcut slots](docs/screenshots/shortcut-slots.png) | ![Zone animation studio](docs/screenshots/zone-animation-studio.png) |
+
+## Shortcut Slots and Zone Animations
+- **Super + Space** (Linux, X11) cycles four configurable slots, then turns the lighting off, then starts again at slot 1. Each slot can be a saved profile or a zone animation. It works while the window is hidden in the tray.
+- **Zone Animation Studio** builds frame-by-frame animations for the four keyboard zones (colours, duration, fades, loop, undo/redo) and can assign them to a slot.
+- 4-zone keyboards light whole zones, not single keys, so text and per-key drawings are not possible on them.
+
+See [docs/SHORTCUT_SLOTS_AND_ZONE_STUDIO.md](docs/SHORTCUT_SLOTS_AND_ZONE_STUDIO.md) for details.
+
 ## Usage
 ### Command Line Interface
 ```sh

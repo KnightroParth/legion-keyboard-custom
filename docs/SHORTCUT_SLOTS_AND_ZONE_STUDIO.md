@@ -32,6 +32,8 @@ no visible effect, so it was left unchanged.
 
 ## Shortcut Slots tab
 
+![Shortcut Slots tab](screenshots/shortcut-slots.png)
+
 Four slots, then Off, then slot 1 again. Each slot is one of:
 
 - **Saved profile** – any profile from the Effects & Profiles tab (built-in or software effects).
@@ -43,6 +45,8 @@ deleted shows "missing" and is skipped. **Apply** plays a slot now; **Edit** ope
 Effects tab (with a *Save changes* banner) or the animation in the studio. **Save slots** persists.
 
 ## Zone Animation Studio tab
+
+![Zone Animation Studio tab](screenshots/zone-animation-studio.png)
 
 - Keyboard drawing of the 15ARH7 layout; every key shows its zone's colour. Zone boundaries are
   approximate (left / centre-left / centre-right / numpad). Click a key to select its zone; with
