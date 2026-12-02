@@ -1,4 +1,4 @@
-use crate::manager::{custom_effect::CustomEffect, profile::Profile};
+use crate::manager::{custom_effect::CustomEffect, profile::Profile, zone_animation::ZoneAnimation};
 use serde::{Deserialize, Serialize};
 use strum_macros::{Display, EnumIter, EnumString, IntoStaticStr};
 
@@ -73,7 +73,21 @@ impl PartialEq for Effects {
 #[allow(dead_code)]
 impl Effects {
     pub fn takes_color_array(self) -> bool {
-        matches!(self, Self::Static | Self::Breath | Self::Lightning | Self::Swipe { .. } | Self::Ripple | Self::RippleLit | Self::AudioVisualizer { .. } | Self::Fire | Self::OceanWave | Self::Meteor | Self::Pomodoro { .. } | Self::FrequencyVisualizer { .. })
+        matches!(
+            self,
+            Self::Static
+                | Self::Breath
+                | Self::Lightning
+                | Self::Swipe { .. }
+                | Self::Ripple
+                | Self::RippleLit
+                | Self::AudioVisualizer { .. }
+                | Self::Fire
+                | Self::OceanWave
+                | Self::Meteor
+                | Self::Pomodoro { .. }
+                | Self::FrequencyVisualizer { .. }
+        )
     }
 
     pub fn takes_direction(self) -> bool {
@@ -83,7 +97,19 @@ impl Effects {
     pub fn takes_speed(self) -> bool {
         matches!(
             self,
-            Self::Breath | Self::Smooth | Self::Wave | Self::Lightning | Self::SmoothWave { .. } | Self::Swipe { .. } | Self::Ripple | Self::RippleLit | Self::AudioVisualizer { .. } | Self::Fire | Self::OceanWave | Self::Meteor | Self::FrequencyVisualizer { .. }
+            Self::Breath
+                | Self::Smooth
+                | Self::Wave
+                | Self::Lightning
+                | Self::SmoothWave { .. }
+                | Self::Swipe { .. }
+                | Self::Ripple
+                | Self::RippleLit
+                | Self::AudioVisualizer { .. }
+                | Self::Fire
+                | Self::OceanWave
+                | Self::Meteor
+                | Self::FrequencyVisualizer { .. }
         )
     }
 
@@ -110,5 +136,7 @@ pub enum Brightness {
 pub enum Message {
     CustomEffect { effect: CustomEffect },
     Profile { profile: Profile },
+    ZoneAnimation { animation: ZoneAnimation },
+    Off,
     Exit,
 }

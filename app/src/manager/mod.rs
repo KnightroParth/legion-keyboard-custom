@@ -15,11 +15,15 @@ use std::{
 use std::{sync::Arc, thread::JoinHandle};
 use thiserror::Error;
 
-use self::custom_effect::{CustomEffect, EffectType};
+use self::{
+    custom_effect::{CustomEffect, EffectType},
+    zone_animation::ZoneAnimation,
+};
 
 pub mod custom_effect;
 mod effects;
 pub mod profile;
+pub mod zone_animation;
 
 pub use effects::show_effect_ui;
 
@@ -97,6 +101,8 @@ impl EffectManager {
                             Message::CustomEffect { effect } => {
                                 inner.custom_effect(&effect);
                             }
+                            Message::ZoneAnimation { animation } => inner.play_zone_animation(&animation),
+                            Message::Off => inner.turn_off(),
                             Message::Exit => break,
                         },
                         None => {
@@ -131,6 +137,26 @@ impl EffectManager {
         self.tx.send(Message::CustomEffect { effect }).unwrap();
     }
 
+    /// Stop the current effect and play a four-zone frame animation.
+    pub fn zone_animation(&self, animation: ZoneAnimation) {
+        self.stop_signals.store_true();
+        self.tx.send(Message::ZoneAnimation { animation }).unwrap();
+    }
+
+    /// Stop the current effect and turn off all four RGB zones.
+    pub fn turn_off(&mut self) {
+        self.stop_signals.store_true();
+        self.tx.send(Message::Off).unwrap();
+    }
+
+    /// A cloneable handle for threads that need to change the lighting (e.g. the hotkey).
+    pub fn handle(&self) -> ManagerHandle {
+        ManagerHandle {
+            tx: self.tx.clone(),
+            stop_signals: self.stop_signals.clone(),
+        }
+    }
+
     pub fn shutdown(mut self) {
         self.stop_signals.store_true();
         self.tx.send(Message::Exit).unwrap();
@@ -140,7 +166,71 @@ impl EffectManager {
     }
 }
 
+/// Same commands as [`EffectManager`], usable from any thread.
+#[derive(Clone)]
+pub struct ManagerHandle {
+    tx: Sender<Message>,
+    stop_signals: StopSignals,
+}
+
+impl ManagerHandle {
+    pub fn set_profile(&self, profile: Profile) {
+        self.stop_signals.store_true();
+        let _ = self.tx.send(Message::Profile { profile });
+    }
+
+    pub fn zone_animation(&self, animation: ZoneAnimation) {
+        self.stop_signals.store_true();
+        let _ = self.tx.send(Message::ZoneAnimation { animation });
+    }
+
+    pub fn turn_off(&self) {
+        self.stop_signals.store_true();
+        let _ = self.tx.send(Message::Off);
+    }
+}
+
 impl Inner {
+    fn turn_off(&mut self) {
+        self.keyboard.set_effect(BaseEffects::Static).unwrap();
+        self.keyboard.set_brightness(1).unwrap();
+        self.keyboard.set_colors_to(&[0; 12]).unwrap();
+        self.stop_signals.store_false();
+    }
+
+    fn play_zone_animation(&mut self, animation: &ZoneAnimation) {
+        self.stop_signals.store_false();
+        self.keyboard.set_effect(BaseEffects::Static).unwrap();
+        self.keyboard.set_brightness(animation.brightness as u8 + 1).unwrap();
+
+        let start = std::time::Instant::now();
+        let mut last_sent: Option<[u8; 12]> = None;
+        loop {
+            if self.stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
+                return;
+            }
+            let (colors, wait) = animation.sample(start.elapsed().as_millis() as u64);
+            if last_sent != Some(colors) {
+                self.keyboard.set_colors_to(&colors).unwrap();
+                last_sent = Some(colors);
+            }
+            let Some(wait) = wait else {
+                // Final frame reached: the hardware holds it, nothing left to do.
+                return;
+            };
+            // Sleep until the next change, waking periodically to honour stop requests.
+            let mut remaining = wait.max(1);
+            while remaining > 0 {
+                if self.stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
+                    return;
+                }
+                let slice = remaining.min(50);
+                thread::sleep(Duration::from_millis(slice));
+                remaining -= slice;
+            }
+        }
+    }
+
     fn set_profile(&mut self, mut profile: Profile) {
         self.last_profile = profile.clone();
         self.stop_signals.store_false();

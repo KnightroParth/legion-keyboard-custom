@@ -67,6 +67,7 @@ tray-icon = { version = "0.20.1", default-features = false }
 [target.'cfg(target_os = "linux")'.dependencies]
 tray-icon = "0.20.1"
 gtk = "0.18.2"
+x11 = { version = "2.21.0", features = ["xlib"] }
 
 # Fix versions to stop cargo from yelling about dependency resolution
 regex = "1.11.1"
