@@ -11,10 +11,11 @@ use std::{
 
 pub mod error;
 
-const KNOWN_DEVICE_INFOS: [(u16, u16, u16, u16); 11] = [
+const KNOWN_DEVICE_INFOS: [(u16, u16, u16, u16); 12] = [
     (0x048d, 0xc995, 0xff89, 0x00cc), // 2024 Pro
     (0x048d, 0xc994, 0xff89, 0x00cc), // 2024
     (0x048d, 0xc993, 0xff89, 0x00cc), // 2024 LOQ
+    (0x048d, 0xc986, 0xff89, 0x00cc), // 2023 LOQ 15IRH8/16IRH8
     (0x048d, 0xc985, 0xff89, 0x00cc), // 2023 Pro
     (0x048d, 0xc984, 0xff89, 0x00cc), // 2023
     (0x048d, 0xc983, 0xff89, 0x00cc), // 2023 LOQ
@@ -92,7 +93,7 @@ impl Keyboard {
     pub fn refresh(&mut self) -> Result<()> {
         let payload = self.build_payload()?;
 
-        self.keyboard_hid.send_feature_report(&payload).unwrap();
+        self.keyboard_hid.send_feature_report(&payload)?;
 
         Ok(())
     }
@@ -166,6 +167,9 @@ impl Keyboard {
 
     pub fn transition_colors_to(&mut self, target_colors: &[u8; 12], steps: u8, delay_between_steps: u64) -> Result<()> {
         if let BaseEffects::Static | BaseEffects::Breath = self.current_state.effect_type {
+            if steps == 0 {
+                return self.set_colors_to(target_colors);
+            }
             let mut new_values = self.current_state.rgb_values.map(f32::from);
             let mut color_differences: [f32; 12] = [0.0; 12];
             for index in 0..12 {
@@ -179,12 +183,16 @@ impl Keyboard {
                     for (index, _) in color_differences.iter().enumerate() {
                         new_values[index] += color_differences[index];
                     }
-                    self.current_state.rgb_values = new_values.map(|val| val as u8);
-
-                    self.refresh()?;
+                    let mapped = new_values.map(|val| val.round().clamp(0.0, 255.0) as u8);
+                    if mapped != self.current_state.rgb_values {
+                        self.current_state.rgb_values = mapped;
+                        self.refresh()?;
+                    }
                     thread::sleep(Duration::from_millis(delay_between_steps));
                 }
-                self.set_colors_to(target_colors)?;
+                if !self.stop_signal.load(Ordering::SeqCst) && self.current_state.rgb_values != *target_colors {
+                    self.set_colors_to(target_colors)?;
+                }
             }
         }
 

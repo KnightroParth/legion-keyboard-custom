@@ -6,7 +6,7 @@ use std::{
 
 use fast_image_resize as fr;
 
-use fr::Resizer;
+use fr::{ResizeOptions, Resizer};
 use scrap::{Capturer, Display, Frame, TraitCapturer, TraitPixelBuffer};
 
 use crate::manager::Inner;
@@ -19,55 +19,60 @@ struct ScreenDimensions {
 
 pub fn play(manager: &mut Inner, fps: u8, saturation_boost: f32) {
     while !manager.stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
-        //Display setup
-        let display = Display::all().unwrap().remove(0);
+        let Ok(mut displays) = Display::all() else {
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        };
+        if displays.is_empty() {
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        }
+        let display = displays.remove(0);
 
-        let mut capturer = Capturer::new(display).expect("Couldn't begin capture.");
+        let Ok(mut capturer) = Capturer::new(display) else {
+            thread::sleep(Duration::from_millis(500));
+            continue;
+        };
 
         let dimensions = ScreenDimensions {
             src: (capturer.width() as u32, capturer.height() as u32),
             dest: (4, 1),
         };
 
-        let seconds_per_frame = Duration::from_nanos(1_000_000_000 / u64::from(fps));
+        let seconds_per_frame = Duration::from_nanos(1_000_000_000 / u64::from(fps.max(1)));
         let mut resizer = fr::Resizer::new();
-
-        #[cfg(target_os = "windows")]
-        let mut try_gdi = 1;
+        let resize_options = ResizeOptions::new().use_alpha(false);
+        let mut dst_image = fr::images::Image::new(dimensions.dest.0, dimensions.dest.1, fr::PixelType::U8x4);
+        let mut last_rgb = [0u8; 12];
+        let mut has_sent = false;
 
         while !manager.stop_signals.keyboard_stop_signal.load(Ordering::SeqCst) {
             let now = Instant::now();
 
-            #[allow(clippy::single_match)]
             match capturer.frame(seconds_per_frame) {
                 Ok(frame) => {
-                    let rgb = process_frame(frame, dimensions, &mut resizer, saturation_boost);
-
-                    manager.keyboard.set_colors_to(&rgb).unwrap();
-                    #[cfg(target_os = "windows")]
-                    {
-                        try_gdi = 0;
+                    if let Some(rgb) = process_frame(frame, dimensions, &mut resizer, &mut dst_image, &resize_options, saturation_boost) {
+                        if !has_sent || rgb != last_rgb {
+                            if let Err(err) = manager.keyboard.set_colors_to(&rgb) {
+                                eprintln!("AmbientLight HID error: {err}");
+                                return;
+                            }
+                            last_rgb = rgb;
+                            has_sent = true;
+                        }
                     }
                 }
                 Err(error) => match error.kind() {
-                    std::io::ErrorKind::WouldBlock =>
-                    {
-                        #[cfg(target_os = "windows")]
-                        if try_gdi > 0 && !capturer.is_gdi() {
-                            if try_gdi > 3 {
-                                capturer.set_gdi();
-                                try_gdi = 0;
-                            }
-                            try_gdi += 1;
-                        }
-                    }
-                    _ =>
-                    {
+                    // WouldBlock in DXGI simply means the screen content hasn't changed;
+                    // do not switch to GDI (GDI capture causes cursor flicker and DWM stutter).
+                    std::io::ErrorKind::WouldBlock => {}
+                    _ => {
                         #[cfg(windows)]
                         if !capturer.is_gdi() {
                             capturer.set_gdi();
                             continue;
                         }
+                        break;
                     }
                 },
             }
@@ -80,47 +85,37 @@ pub fn play(manager: &mut Inner, fps: u8, saturation_boost: f32) {
     }
 }
 
-fn process_frame(frame: Frame, dimensions: ScreenDimensions, resizer: &mut Resizer, saturation_boost: f32) -> [u8; 12] {
-    // Adapted from https://github.com/Cykooz/fast_image_resize#resize-image
-    // Read source image from file
-
-    // HACK: Override opacity manually to ensure some kind of output because of jank elsewhere
+fn process_frame(
+    frame: Frame,
+    dimensions: ScreenDimensions,
+    resizer: &mut Resizer,
+    dst_image: &mut fr::images::Image<'static>,
+    resize_options: &ResizeOptions,
+    saturation_boost: f32,
+) -> Option<[u8; 12]> {
     let Frame::PixelBuffer(buf) = frame else {
         unreachable!("Attempted to extract vec from Texture variant in the Ambient effect");
     };
 
-    let mut frame_vec = buf.data().to_vec();
-    // Force alpha to fully opaque — screen-capture on Windows often
-    // delivers A=0 which causes photon_rs saturation math to produce
-    // incorrect colours (e.g. white → red).
-    for pixel in frame_vec.chunks_exact_mut(4) {
-        pixel[3] = 255;
+    let data = buf.data();
+    let expected_len = (dimensions.src.0 as usize) * (dimensions.src.1 as usize) * 4;
+    if data.len() < expected_len {
+        return None;
     }
 
-    let src_image = fr::images::Image::from_vec_u8(dimensions.src.0, dimensions.src.1, frame_vec, fr::PixelType::U8x4).unwrap();
-
-    // Create container for data of destination image
-    let mut dst_image = fr::images::Image::new(dimensions.dest.0, dimensions.dest.1, fr::PixelType::U8x4);
-
-    // Get mutable view of destination image data
-    // let mut dst_view = dst_image.view_mut();
-
-    // Create Resizer instance and resize source image
-    // into buffer of destination image
-    resizer.resize(&src_image, &mut dst_image, None).unwrap();
-
-    // Divide RGB channels of destination image by alpha
-    // alpha_mul_div.divide_alpha_inplace(&mut dst_view).unwrap();
+    let src_image = fr::images::ImageRef::new(dimensions.src.0, dimensions.src.1, &data[..expected_len], fr::PixelType::U8x4).ok()?;
+    resizer.resize(&src_image, dst_image, Some(resize_options)).ok()?;
 
     let bgr_arr = dst_image.buffer();
 
-    // BGRA -> RGBA
+    // BGRA -> RGBA and force alpha to 255 on only the 4 resized zone pixels
+    // so photon_rs saturation math handles white/gray screens accurately.
     let mut rgba: [u8; 16] = [0; 16];
     for (src, dst) in bgr_arr.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
         dst[0] = src[2];
         dst[1] = src[1];
         dst[2] = src[0];
-        dst[3] = src[3];
+        dst[3] = 255;
     }
 
     let mut img = photon_rs::PhotonImage::new(rgba.to_vec(), 4, 1);
@@ -135,5 +130,5 @@ fn process_frame(frame: Frame, dimensions: ScreenDimensions, resizer: &mut Resiz
         dst[2] = src[2];
     }
 
-    rgb
+    Some(rgb)
 }

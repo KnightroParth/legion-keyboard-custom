@@ -15,6 +15,7 @@ result
 things.md
 *.json
 !vcpkg.json
+!custom-effects/*.json
 .history
 *.zip
 

@@ -9,7 +9,6 @@ pub enum Effects {
     Breath,
     Smooth,
     Wave,
-    Lightning,
     AmbientLight {
         fps: u8,
         saturation_boost: f32,
@@ -23,16 +22,7 @@ pub enum Effects {
         clean_with_black: bool,
     },
     Ripple,
-    RippleLit,
-    AudioVisualizer {
-        #[serde(default = "default_sensitivity")]
-        sensitivity: f32,
-        #[serde(default = "default_random_colors")]
-        random_colors: bool,
-    },
-    SystemMonitor,
     WpmHeatMap,
-    Fire,
     OceanWave,
     Meteor,
     Pomodoro {
@@ -50,11 +40,7 @@ fn default_pomodoro_duration() -> u32 {
 }
 
 fn default_sensitivity() -> f32 {
-    1.0
-}
-
-fn default_random_colors() -> bool {
-    true
+    30.0
 }
 
 #[derive(Default, Debug, Clone, Copy, Serialize, Deserialize, EnumIter, EnumString, PartialEq)]
@@ -73,7 +59,17 @@ impl PartialEq for Effects {
 #[allow(dead_code)]
 impl Effects {
     pub fn takes_color_array(self) -> bool {
-        matches!(self, Self::Static | Self::Breath | Self::Lightning | Self::Swipe { .. } | Self::Ripple | Self::RippleLit | Self::AudioVisualizer { .. } | Self::Fire | Self::OceanWave | Self::Meteor | Self::Pomodoro { .. } | Self::FrequencyVisualizer { .. })
+        matches!(
+            self,
+            Self::Static
+                | Self::Breath
+                | Self::Swipe { .. }
+                | Self::Ripple
+                | Self::OceanWave
+                | Self::Meteor
+                | Self::Pomodoro { .. }
+                | Self::FrequencyVisualizer { .. }
+        )
     }
 
     pub fn takes_direction(self) -> bool {
@@ -83,7 +79,15 @@ impl Effects {
     pub fn takes_speed(self) -> bool {
         matches!(
             self,
-            Self::Breath | Self::Smooth | Self::Wave | Self::Lightning | Self::SmoothWave { .. } | Self::Swipe { .. } | Self::Ripple | Self::RippleLit | Self::AudioVisualizer { .. } | Self::Fire | Self::OceanWave | Self::Meteor | Self::FrequencyVisualizer { .. }
+            Self::Breath
+                | Self::Smooth
+                | Self::Wave
+                | Self::SmoothWave { .. }
+                | Self::Swipe { .. }
+                | Self::Ripple
+                | Self::OceanWave
+                | Self::Meteor
+                | Self::FrequencyVisualizer { .. }
         )
     }
 

@@ -66,9 +66,9 @@ enum Commands {
         #[arg(short, long, default_value = "Low", value_parser)]
         brightness: Brightness,
 
-        /// The speed of the effect
-        #[arg(short, long, default_value_t = 1, value_parser = clap_value_parser!(["1","2","3","4","5"], u8))]
-        speed: u8,
+        /// The speed of the effect (defaults to 2 for Meteor, 1 otherwise)
+        #[arg(short, long, value_parser = clap_value_parser!(["1","2","3","4","5"], u8))]
+        speed: Option<u8>,
 
         /// The direction of the effect (If applicable)
         #[arg(short, long, value_enum)]
@@ -197,6 +197,13 @@ fn parse_cli() -> Result<CliOutput, CliError> {
                 direction,
                 save,
             } => {
+                let effect = match effect {
+                    Effects::FrequencyVisualizer { sensitivity } if sensitivity <= 0.0 => Effects::FrequencyVisualizer { sensitivity: 30.0 },
+                    Effects::AmbientLight { fps: 0, saturation_boost } => Effects::AmbientLight { fps: 30, saturation_boost },
+                    Effects::Pomodoro { duration_mins: 0 } => Effects::Pomodoro { duration_mins: 25 },
+                    other => other,
+                };
+                let speed = speed.unwrap_or_else(|| if matches!(effect, Effects::Meteor) { 2 } else { 1 });
                 let direction = direction.unwrap_or_default();
                 let rgb_array = if effect.takes_color_array() {
                     colors.unwrap_or_else(|| {
@@ -240,18 +247,26 @@ fn parse_cli() -> Result<CliOutput, CliError> {
 
             Commands::LoadProfile { path } => {
                 let profile = Profile::load_profile(&path).change_context(CliError)?;
-                return Ok(CliOutput::Gui {
-                    hide_window: cli.hide_window,
-                    output_type: OutputType::Profile(profile),
-                });
+                if cli.gui {
+                    return Ok(CliOutput::Gui {
+                        hide_window: cli.hide_window,
+                        output_type: OutputType::Profile(profile),
+                    });
+                } else {
+                    return Ok(CliOutput::Cli(OutputType::Profile(profile)));
+                }
             }
 
             Commands::CustomEffect { path } => {
                 let effect = CustomEffect::from_file(&path).change_context(CliError)?;
-                return Ok(CliOutput::Gui {
-                    hide_window: cli.hide_window,
-                    output_type: OutputType::Custom(effect),
-                });
+                if cli.gui {
+                    return Ok(CliOutput::Gui {
+                        hide_window: cli.hide_window,
+                        output_type: OutputType::Custom(effect),
+                    });
+                } else {
+                    return Ok(CliOutput::Cli(OutputType::Custom(effect)));
+                }
             }
         }
     }

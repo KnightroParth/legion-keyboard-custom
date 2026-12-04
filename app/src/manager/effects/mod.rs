@@ -9,12 +9,9 @@ use crate::{
 
 pub mod ambient;
 pub mod default_ui;
-pub mod audio;
 pub mod frequency_audio;
-pub mod lightning;
 pub mod ripple;
 pub mod swipe;
-pub mod system_monitor;
 pub mod wpm;
 pub mod custom;
 pub mod pomodoro;
@@ -54,17 +51,6 @@ pub fn show_effect_ui(ui: &mut egui::Ui, profile: &mut Profile, update_lights: &
                     *update_lights |= ui.add(Slider::new(saturation_boost, 0.0..=1.0)).changed();
                     ui.label("Saturation Boost");
                 });
-            });
-        }
-        Effects::AudioVisualizer { sensitivity, random_colors } => {
-            ui.scope(|ui| {
-                ui.style_mut().spacing.item_spacing = theme.spacing.default;
-                show_brightness(ui, profile, update_lights);
-                ui.horizontal(|ui| {
-                    *update_lights |= ui.add(Slider::new(sensitivity, 0.0..=100.0)).changed();
-                    ui.label("Sensitivity");
-                });
-                *update_lights |= ui.checkbox(random_colors, "Randomize colors").changed();
             });
         }
         Effects::Pomodoro { duration_mins } => {

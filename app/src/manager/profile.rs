@@ -6,8 +6,17 @@ use crate::{
 };
 
 use error_stack::{Result, ResultExt};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
+
+/// Fall back to `Effects::default()` when loading saved profiles that reference removed effects.
+fn deserialize_effect_or_default<'de, D>(deserializer: D) -> std::result::Result<Effects, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub struct KeyboardZone {
@@ -30,6 +39,7 @@ type Zones = [KeyboardZone; 4];
 pub struct Profile {
     pub name: Option<String>,
     pub rgb_zones: Zones,
+    #[serde(deserialize_with = "deserialize_effect_or_default")]
     pub effect: Effects,
     pub direction: Direction,
     pub speed: u8,

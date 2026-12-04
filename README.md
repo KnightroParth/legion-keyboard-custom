@@ -15,18 +15,17 @@ Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB).
 - **Static**: Selected colors stay constant.
 - **Breath**: Pulses with selected colors.
 - **Smooth**: Smooth transitions between colors.
-- **Wave (Left/Right)**: Classic wave effect.
-- **Lightning**: Random flashes of light.
+- **Wave (Left/Right)**: Smooth rainbow wave effect.
 - **AmbientLight**: Reacts to screen content.
 - **SmoothWave**: Smooth wave implementation.
 - **Swipe**: Transitions colors from side to side.
-- **Ripple / RippleLit**: Interactive ripple effects.
-- **Audio Visualizer**: Reacts to system audio.
-- **Frequency Visualizer**: High-detail audio visualizer.
-- **System Monitor**: Displays CPU/RAM usage.
+- **Ripple**: Interactive key-press ripple effect.
+- **Frequency Visualizer**: FFT frequency-band audio visualizer.
 - **WPM Heat Map**: Displays typing speed.
-- **Fire / Ocean Wave / Meteor**: Environmental effects.
+- **Ocean Wave / Meteor**: Environmental effects.
 - **Pomodoro**: Productivity timer.
+
+> Looking for **Lightning**, **Fire**, **Audio Visualizer**, or **System Monitor**? Downloadable JSON presets (`lightning.json`, `fire.json`) and archived modules are available in [`custom-effects/`](custom-effects/) — open the `.json` files directly in the app via **Effect → Open**.
 
 ## Usage
 ### Command Line Interface
@@ -45,8 +44,7 @@ legion-kb-rgb set -e SmoothWave -s 4 -b 2 -d Left
 Tested on:
 - Legion 5 (Pro) 2020-2024
 - Ideapad Gaming 3 2021-2024
-- LOQ 2023-2025
-- LOQ 15IRX9
+- LOQ 2023-2025 (including LOQ 15IRH8 / 16IRH8 & 15IRX9)
 
 **Note:** Legion 7(i) and all models with white-only backlights are currently not supported.
 

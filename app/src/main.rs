@@ -99,6 +99,7 @@ fn start_ui(output_type: OutputType, hide_window: bool) {
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(WINDOW_SIZE)
             .with_max_inner_size(WINDOW_SIZE)
+            .with_visible(!hide_window || *DENY_HIDING)
             .with_icon(app_icon),
         ..eframe::NativeOptions::default()
     };

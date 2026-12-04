@@ -32,7 +32,10 @@ pub fn play(manager: &mut Inner, profile: &Profile) {
     });
 
     let mut key_times = Vec::new();
-    let window_duration = Duration::from_secs(5); // 5 second window for WPM
+    let window_duration = Duration::from_secs(4);
+    let mut smoothed_wpm = 0.0f32;
+    let mut last_sent = [0u8; 12];
+    let mut has_sent = false;
 
     while !stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
         // Collect new key presses
@@ -44,13 +47,12 @@ pub fn play(manager: &mut Inner, profile: &Profile) {
         let now = Instant::now();
         key_times.retain(|&t| now.duration_since(t) < window_duration);
 
-        // Calculate WPM
-        // (keys / 5) / (window_mins)
+        // Calculate WPM and smooth transitions so typing bursts warm up quickly without jitter
         let keys = key_times.len() as f32;
-        let wpm = (keys / 5.0) / (window_duration.as_secs_f32() / 60.0);
+        let raw_wpm = (keys / 5.0) / (window_duration.as_secs_f32() / 60.0);
+        smoothed_wpm = smoothed_wpm * 0.75 + raw_wpm * 0.25;
 
-        // Map WPM to color (0 to 120 WPM scale)
-        let color = get_wpm_color(wpm);
+        let color = get_wpm_color(smoothed_wpm);
 
         let mut final_arr: [u8; 12] = [0; 12];
         for i in 0..4 {
@@ -65,11 +67,18 @@ pub fn play(manager: &mut Inner, profile: &Profile) {
             crate::enums::Brightness::High => 1.0,
         };
 
-        for i in 0..12 {
-            final_arr[i] = (final_arr[i] as f32 * brightness_mult) as u8;
+        for byte in &mut final_arr {
+            *byte = (*byte as f32 * brightness_mult) as u8;
         }
 
-        manager.keyboard.set_colors_to(&final_arr).unwrap();
+        if !has_sent || final_arr != last_sent {
+            if let Err(err) = manager.keyboard.set_colors_to(&final_arr) {
+                eprintln!("WPM HID error: {err}");
+                break;
+            }
+            last_sent = final_arr;
+            has_sent = true;
+        }
 
         thread::sleep(Duration::from_millis(100));
     }
@@ -78,19 +87,19 @@ pub fn play(manager: &mut Inner, profile: &Profile) {
 }
 
 fn get_wpm_color(wpm: f32) -> [u8; 3] {
-    let capped_wpm = wpm.min(100.0);
-    
-    if capped_wpm < 40.0 {
-        // Blue to Purple/Light Blue
-        let factor = capped_wpm / 40.0;
-        [ (100.0 * factor) as u8, (100.0 * (1.0 - factor)) as u8, 255]
-    } else if capped_wpm < 80.0 {
-        // Purple to Orange
-        let factor = (capped_wpm - 40.0) / 40.0;
-        [ 255, (165.0 * factor) as u8, (255.0 * (1.0 - factor)) as u8]
+    let capped_wpm = wpm.clamp(0.0, 75.0);
+
+    if capped_wpm < 25.0 {
+        // Blue [0, 80, 255] -> Purple [180, 0, 255]
+        let factor = capped_wpm / 25.0;
+        [(180.0 * factor) as u8, (80.0 * (1.0 - factor)) as u8, 255]
+    } else if capped_wpm < 55.0 {
+        // Purple [180, 0, 255] -> Orange [255, 130, 0]
+        let factor = (capped_wpm - 25.0) / 30.0;
+        [(180.0 + 75.0 * factor) as u8, (130.0 * factor) as u8, (255.0 * (1.0 - factor)) as u8]
     } else {
-        // Orange to Burning Red
-        let factor = (capped_wpm - 80.0) / 20.0;
-        [255, (165.0 * (1.0 - factor)) as u8, 0]
+        // Orange [255, 130, 0] -> Burning Red [255, 0, 0]
+        let factor = (capped_wpm - 55.0) / 20.0;
+        [255, (130.0 * (1.0 - factor)) as u8, 0]
     }
 }

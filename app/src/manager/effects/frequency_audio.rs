@@ -25,23 +25,38 @@ pub fn play(manager: &mut Inner, profile: &Profile, sensitivity: f32) {
     
     #[cfg(target_os = "windows")]
     let device = {
-        let mut devices = host.output_devices().expect("No output devices");
-        devices.find(|d| d.name().map(|n| n.contains("Default") || n.contains("Stereo Mix")).unwrap_or(false))
-            .or_else(|| host.default_output_device())
+        match host.output_devices() {
+            Ok(mut devices) => devices
+                .find(|d| d.name().map(|n| n.contains("Default") || n.contains("Stereo Mix")).unwrap_or(false))
+                .or_else(|| host.default_output_device()),
+            Err(err) => {
+                eprintln!("Failed to list audio output devices: {err}");
+                return;
+            }
+        }
     };
-        
+
     #[cfg(not(target_os = "windows"))]
     let device = host.default_input_device();
 
     let device = match device {
         Some(d) => d,
-        None => return,
+        None => {
+            eprintln!("FrequencyVisualizer: no audio device found.");
+            return;
+        }
     };
 
-    let config = device.default_output_config().expect("Failed to get audio config");
+    let config = match device.default_output_config() {
+        Ok(c) => c,
+        Err(err) => {
+            eprintln!("FrequencyVisualizer: failed to get audio config: {err}");
+            return;
+        }
+    };
     let sample_rate = config.sample_rate().0 as f32;
-    
-    let stream = device.build_input_stream(
+
+    let stream = match device.build_input_stream(
         &config.into(),
         move |data: &[f32], _: &cpal::InputCallbackInfo| {
             if let Ok(mut buf) = audio_buffer_clone.lock() {
@@ -54,9 +69,18 @@ pub fn play(manager: &mut Inner, profile: &Profile, sensitivity: f32) {
         },
         |err| eprintln!("Audio stream error: {}", err),
         None,
-    ).expect("Failed to build audio stream");
+    ) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("FrequencyVisualizer: failed to build audio stream: {err}");
+            return;
+        }
+    };
 
-    stream.play().expect("Failed to start audio stream");
+    if let Err(err) = stream.play() {
+        eprintln!("FrequencyVisualizer: failed to start audio stream: {err}");
+        return;
+    }
 
     let mut planner = FftPlanner::new();
     let fft = planner.plan_fft_forward(FFT_SIZE);
@@ -139,7 +163,10 @@ pub fn play(manager: &mut Inner, profile: &Profile, sensitivity: f32) {
             final_arr[i * 3 + 2] = (rgb_array[i * 3 + 2] as f32 * intensity * brightness_mult) as u8;
         }
 
-        manager.keyboard.set_colors_to(&final_arr).unwrap();
+        if let Err(err) = manager.keyboard.set_colors_to(&final_arr) {
+            eprintln!("FrequencyVisualizer HID error: {err}");
+            break;
+        }
         
         thread::sleep(Duration::from_millis(16)); // ~60FPS
     }

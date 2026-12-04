@@ -1,11 +1,10 @@
 use crate::enums::{Direction, Effects, Message};
 
 use crossbeam_channel::{Receiver, Sender};
-use effects::{ambient, audio, custom, frequency_audio, lightning, pomodoro, ripple, swipe, system_monitor, wpm};
+use effects::{ambient, custom, frequency_audio, pomodoro, ripple, swipe, wpm};
 use error_stack::{Result, ResultExt};
 use legion_rgb_driver::{BaseEffects, Keyboard, SPEED_RANGE};
 use profile::Profile;
-use rand::{rng, rngs::ThreadRng};
 use single_instance::SingleInstance;
 use std::{
     sync::atomic::{AtomicBool, Ordering},
@@ -39,12 +38,26 @@ pub struct EffectManager {
     stop_signals: StopSignals,
 }
 
+#[derive(Clone)]
+pub struct ManagerHandle {
+    tx: Sender<Message>,
+    stop_signals: StopSignals,
+}
+
+impl ManagerHandle {
+    pub fn shutdown(&self) {
+        self.stop_signals.store_true();
+        let _ = self.tx.send(Message::Exit);
+    }
+}
+
 /// Controls the keyboard lighting logic
 struct Inner {
     keyboard: Keyboard,
     rx: Receiver<Message>,
     stop_signals: StopSignals,
     last_profile: Profile,
+    operation_mode: OperationMode,
     // Can't drop this else it stops "reserving" whatever underlying implementation identifier it uses
     #[allow(dead_code)]
     single_instance: SingleInstance,
@@ -83,6 +96,7 @@ impl EffectManager {
             rx,
             stop_signals: stop_signals.clone(),
             last_profile: Profile::default(),
+            operation_mode,
             single_instance,
         };
 
@@ -97,7 +111,10 @@ impl EffectManager {
                             Message::CustomEffect { effect } => {
                                 inner.custom_effect(&effect);
                             }
-                            Message::Exit => break,
+                            Message::Exit => {
+                                inner.on_exit();
+                                break;
+                            }
                         },
                         None => {
                             thread::sleep(Duration::from_millis(20));
@@ -121,70 +138,121 @@ impl EffectManager {
         Ok(manager)
     }
 
+    pub fn handle(&self) -> ManagerHandle {
+        ManagerHandle {
+            tx: self.tx.clone(),
+            stop_signals: self.stop_signals.clone(),
+        }
+    }
+
     pub fn set_profile(&mut self, profile: Profile) {
         self.stop_signals.store_true();
-        self.tx.try_send(Message::Profile { profile }).unwrap();
+        let _ = self.tx.try_send(Message::Profile { profile });
     }
 
     pub fn custom_effect(&self, effect: CustomEffect) {
         self.stop_signals.store_true();
-        self.tx.send(Message::CustomEffect { effect }).unwrap();
+        let _ = self.tx.send(Message::CustomEffect { effect });
     }
 
     pub fn shutdown(mut self) {
         self.stop_signals.store_true();
-        self.tx.send(Message::Exit).unwrap();
+        let _ = self.tx.send(Message::Exit);
         if let Some(handle) = self.inner_handle.take() {
-            handle.join().unwrap();
+            let _ = handle.join();
         };
     }
 }
 
 impl Inner {
+    fn reconnect_if_needed(&mut self) -> bool {
+        if self.keyboard.refresh().is_ok() {
+            return true;
+        }
+        if let Ok(kb) = legion_rgb_driver::get_keyboard(self.stop_signals.keyboard_stop_signal.clone()) {
+            self.keyboard = kb;
+            return true;
+        }
+        false
+    }
+
     fn set_profile(&mut self, mut profile: Profile) {
         self.last_profile = profile.clone();
         self.stop_signals.store_false();
-        let mut rng = rng();
 
-        if profile.effect.is_built_in() {
-            let clamped_speed = self.clamp_speed(profile.speed);
-            self.keyboard.set_speed(clamped_speed).unwrap();
-        } else {
-            // All custom effects rely on rapidly switching a static color
-            self.keyboard.set_effect(BaseEffects::Static).unwrap();
+        if !self.reconnect_if_needed() {
+            eprintln!("Keyboard HID communication error: device unavailable.");
+            return;
         }
 
-        self.keyboard.set_brightness(profile.brightness as u8 + 1).unwrap();
+        let setup_res = if profile.effect.is_built_in() && !(matches!(profile.effect, Effects::Wave) && matches!(self.operation_mode, OperationMode::Gui)) {
+            let clamped_speed = self.clamp_speed(profile.speed);
+            self.keyboard.set_speed(clamped_speed)
+        } else {
+            // Software effects (including GUI Wave) rapidly update static colors
+            self.keyboard.set_effect(BaseEffects::Static)
+        };
+        if let Err(err) = setup_res {
+            eprintln!("Failed to initialize effect: {err}");
+            return;
+        }
 
-        self.apply_effect(&mut profile, &mut rng);
+        if let Err(err) = self.keyboard.set_brightness(profile.brightness as u8 + 1) {
+            eprintln!("Failed to set brightness: {err}");
+            return;
+        }
+
+        self.apply_effect(&mut profile);
         self.stop_signals.store_false();
+    }
+
+    fn on_exit(&mut self) {
+        // If GUI was running smooth software Wave, hand off to hardware Wave so lighting persists on exit.
+        if matches!(self.operation_mode, OperationMode::Gui) && self.last_profile.effect == Effects::Wave {
+            let clamped_speed = self.clamp_speed(self.last_profile.speed);
+            let _ = self.keyboard.set_speed(clamped_speed);
+            let _ = self.keyboard.set_brightness(self.last_profile.brightness as u8 + 1);
+            let hw_wave = match self.last_profile.direction {
+                Direction::Left => BaseEffects::LeftWave,
+                Direction::Right => BaseEffects::RightWave,
+            };
+            let _ = self.keyboard.set_effect(hw_wave);
+        }
     }
 
     fn clamp_speed(&self, speed: u8) -> u8 {
         speed.clamp(SPEED_RANGE.min().unwrap(), SPEED_RANGE.max().unwrap())
     }
 
-    fn apply_effect(&mut self, profile: &mut Profile, rng: &mut ThreadRng) {
+    fn apply_effect(&mut self, profile: &mut Profile) {
         match profile.effect {
             Effects::Static => {
-                self.keyboard.set_colors_to(&profile.rgb_array()).unwrap();
-                self.keyboard.set_effect(BaseEffects::Static).unwrap();
+                if let Err(err) = self.keyboard.set_colors_to(&profile.rgb_array()).and_then(|_| self.keyboard.set_effect(BaseEffects::Static)) {
+                    eprintln!("Static HID error: {err}");
+                }
             }
             Effects::Breath => {
-                self.keyboard.set_colors_to(&profile.rgb_array()).unwrap();
-                self.keyboard.set_effect(BaseEffects::Breath).unwrap();
+                if let Err(err) = self.keyboard.set_colors_to(&profile.rgb_array()).and_then(|_| self.keyboard.set_effect(BaseEffects::Breath)) {
+                    eprintln!("Breath HID error: {err}");
+                }
             }
             Effects::Smooth => {
-                self.keyboard.set_effect(BaseEffects::Smooth).unwrap();
+                if let Err(err) = self.keyboard.set_effect(BaseEffects::Smooth) {
+                    eprintln!("Smooth HID error: {err}");
+                }
             }
-            Effects::Wave => {
-                let effect = match profile.direction {
-                    Direction::Left => BaseEffects::LeftWave,
-                    Direction::Right => BaseEffects::RightWave,
-                };
-                self.keyboard.set_effect(effect).unwrap();
-            }
-            Effects::Lightning => lightning::play(self, profile, rng),
+            Effects::Wave => match self.operation_mode {
+                OperationMode::Gui => custom::play_wave(self, profile),
+                OperationMode::Cli => {
+                    let effect = match profile.direction {
+                        Direction::Left => BaseEffects::LeftWave,
+                        Direction::Right => BaseEffects::RightWave,
+                    };
+                    if let Err(err) = self.keyboard.set_effect(effect) {
+                        eprintln!("Wave HID error: {err}");
+                    }
+                }
+            },
             Effects::AmbientLight { mut fps, mut saturation_boost } => {
                 fps = fps.clamp(1, 60);
                 saturation_boost = saturation_boost.clamp(0.0, 1.0);
@@ -195,12 +263,8 @@ impl Inner {
                 swipe::play(self, profile, mode, clean_with_black);
             }
             Effects::Swipe { mode, clean_with_black } => swipe::play(self, profile, mode, clean_with_black),
-            Effects::Ripple => ripple::play(self, profile, false),
-            Effects::RippleLit => ripple::play(self, profile, true),
-            Effects::AudioVisualizer { sensitivity, random_colors } => audio::play(self, profile, sensitivity, random_colors),
-            Effects::SystemMonitor => system_monitor::play(self, profile),
+            Effects::Ripple => ripple::play(self, profile),
             Effects::WpmHeatMap => wpm::play(self, profile),
-            Effects::Fire => custom::play_fire(self, profile),
             Effects::OceanWave => custom::play_ocean(self, profile),
             Effects::Meteor => custom::play_meteor(self, profile),
             Effects::Pomodoro { duration_mins } => pomodoro::play(self, profile, duration_mins),
@@ -210,17 +274,25 @@ impl Inner {
 
     fn custom_effect(&mut self, custom_effect: &CustomEffect) {
         self.stop_signals.store_false();
+        if !self.reconnect_if_needed() {
+            eprintln!("Keyboard HID communication error: device unavailable.");
+            return;
+        }
+        let _ = self.keyboard.set_effect(BaseEffects::Static);
 
         loop {
             for step in &custom_effect.effect_steps {
-                self.keyboard.set_brightness(step.brightness).unwrap();
-                match step.step_type {
-                    EffectType::Set => {
-                        self.keyboard.set_colors_to(&step.rgb_array).unwrap();
-                    }
-                    _ => {
-                        self.keyboard.transition_colors_to(&step.rgb_array, step.steps, step.delay_between_steps).unwrap();
-                    }
+                if let Err(err) = self.keyboard.set_brightness(step.brightness) {
+                    eprintln!("Custom effect brightness error: {err}");
+                    return;
+                }
+                let res = match step.step_type {
+                    EffectType::Set => self.keyboard.set_colors_to(&step.rgb_array),
+                    _ => self.keyboard.transition_colors_to(&step.rgb_array, step.steps, step.delay_between_steps),
+                };
+                if let Err(err) = res {
+                    eprintln!("Custom effect HID error: {err}");
+                    return;
                 }
                 if self.stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
                     return;

@@ -26,10 +26,18 @@ pub struct MenuBarState {
 
 impl MenuBarState {
     pub(super) fn new(gui_sender: Sender<GuiMessage>) -> Self {
+        let custom_effects_dir = [
+            Some(PathBuf::from("custom-effects")),
+            std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("custom-effects"))),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|p| p.is_dir());
+
         Self {
             gui_sender,
             load_profile_dialog: FileDialog::open_file(None).default_size(Vec2::splat(300.0)),
-            load_effect_dialog: FileDialog::open_file(None).default_size(Vec2::splat(300.0)),
+            load_effect_dialog: FileDialog::open_file(custom_effects_dir).default_size(Vec2::splat(300.0)),
             save_profile_dialog: FileDialog::save_file(None).default_size(Vec2::splat(300.0)),
         }
     }

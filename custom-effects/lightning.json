@@ -1,0 +1,86 @@
+{
+  "name": "Lightning",
+  "effect_steps": [
+    {
+      "rgb_array": [220, 235, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "step_type": "Set",
+      "brightness": 2,
+      "steps": 1,
+      "delay_between_steps": 0,
+      "sleep": 35
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "step_type": "Transition",
+      "brightness": 2,
+      "steps": 25,
+      "delay_between_steps": 8,
+      "sleep": 450
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 200, 225, 255, 0, 0, 0],
+      "step_type": "Set",
+      "brightness": 2,
+      "steps": 1,
+      "delay_between_steps": 0,
+      "sleep": 30
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "step_type": "Transition",
+      "brightness": 2,
+      "steps": 18,
+      "delay_between_steps": 6,
+      "sleep": 90
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 255, 255, 255, 160, 200, 255],
+      "step_type": "Set",
+      "brightness": 2,
+      "steps": 1,
+      "delay_between_steps": 0,
+      "sleep": 40
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "step_type": "Transition",
+      "brightness": 2,
+      "steps": 30,
+      "delay_between_steps": 10,
+      "sleep": 850
+    },
+    {
+      "rgb_array": [0, 0, 0, 230, 240, 255, 0, 0, 0, 0, 0, 0],
+      "step_type": "Set",
+      "brightness": 2,
+      "steps": 1,
+      "delay_between_steps": 0,
+      "sleep": 30
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "step_type": "Transition",
+      "brightness": 2,
+      "steps": 22,
+      "delay_between_steps": 7,
+      "sleep": 600
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 240, 245, 255],
+      "step_type": "Set",
+      "brightness": 2,
+      "steps": 1,
+      "delay_between_steps": 0,
+      "sleep": 35
+    },
+    {
+      "rgb_array": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      "step_type": "Transition",
+      "brightness": 2,
+      "steps": 28,
+      "delay_between_steps": 9,
+      "sleep": 1100
+    }
+  ],
+  "should_loop": true
+}

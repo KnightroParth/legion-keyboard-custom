@@ -46,6 +46,12 @@ pub fn manager_error(ctx: &Context) -> bool {
             modal.body(ui, "In certain cases, this may be due to a driver or hardware error.");
 
             if let Ok(list) = legion_rgb_driver::find_possible_keyboards() {
+                if list.iter().any(|d| d.eq_ignore_ascii_case("0x048d:0xc101")) {
+                    ui.colored_label(
+                        Color32::from_hex("#ff9900").unwrap(),
+                        "Detected ITE controller in fallback/safe mode (0x048d:0xc101). Try an EC reset (unplug AC, shut down, and hold the power button for 60s).",
+                    );
+                }
                 if !list.is_empty() {
                     modal.body(ui, "A list of possible keyboards was found, please attach it when making an issue:");
                 }
