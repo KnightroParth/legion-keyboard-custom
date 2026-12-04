@@ -99,6 +99,7 @@ pub fn about(ctx: &Context) -> Modal {
             });
 
             modal.body(ui, format!("Version {}", env!("CARGO_PKG_VERSION")));
+            ui.small("Disclaimer: Provided as-is without warranty. Use at your own risk; the authors are not liable for any damages.");
         });
 
         modal.buttons(ui, |ui| modal.button(ui, "Close"));

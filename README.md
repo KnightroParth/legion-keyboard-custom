@@ -73,3 +73,11 @@ Requires Rust and Git.
 - **Enjoying the app?** Please consider leaving a ⭐ **[Star on GitHub](https://github.com/KnightroParth/legion-keyboard-custom)** to help more Lenovo laptop owners discover it!
 - **Laptop model not detected?** Open a [Keyboard Support issue](https://github.com/KnightroParth/legion-keyboard-custom/issues/new?template=unsupported_keyboard.yml) with your hardware IDs so we can add support.
 - **Want to contribute?** Check out [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+## Disclaimer
+> [!WARNING]
+> **Use at your own risk.**
+>
+> This software is an unofficial, community-maintained project and is **not affiliated with, endorsed by, or supported by Lenovo**. It communicates directly with keyboard hardware over USB HID using reverse-engineered commands.
+>
+> This program is provided **"as is"**, without warranty of any kind, express or implied (see [LICENSE](LICENSE)). By downloading, building, or running this software, you acknowledge that **you do so at your own risk**, and that the authors, maintainers, and contributors are **not responsible or liable for any hardware damage, data loss, firmware issues, warranty voiding, or other damages** arising from its use.
