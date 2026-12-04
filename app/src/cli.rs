@@ -199,7 +199,6 @@ fn parse_cli() -> Result<CliOutput, CliError> {
             } => {
                 let effect = match effect {
                     Effects::FrequencyVisualizer { sensitivity } if sensitivity <= 0.0 => Effects::FrequencyVisualizer { sensitivity: 30.0 },
-                    Effects::AmbientLight { fps: 0, saturation_boost } => Effects::AmbientLight { fps: 30, saturation_boost },
                     Effects::Pomodoro { duration_mins: 0 } => Effects::Pomodoro { duration_mins: 25 },
                     other => other,
                 };

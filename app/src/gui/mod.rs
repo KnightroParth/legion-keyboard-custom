@@ -419,10 +419,6 @@ impl App {
                                 if ui.selectable_label(selected, text).clicked() {
                                     if !selected {
                                         self.current_profile.effect = match val {
-                                            Effects::AmbientLight { .. } => Effects::AmbientLight {
-                                                fps: 30,
-                                                saturation_boost: 0.2,
-                                            },
                                             Effects::Pomodoro { .. } => Effects::Pomodoro { duration_mins: 25 },
                                             Effects::FrequencyVisualizer { .. } => Effects::FrequencyVisualizer { sensitivity: 30.0 },
                                             other => other,

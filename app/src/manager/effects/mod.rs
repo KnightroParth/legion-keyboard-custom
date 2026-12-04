@@ -36,21 +36,11 @@ pub fn show_effect_ui(ui: &mut egui::Ui, profile: &mut Profile, update_lights: &
                 *update_lights |= ui.add_enabled(matches!(mode, SwipeMode::Fill), egui::Checkbox::new(clean_with_black, "Clean with black")).changed();
             });
         }
-        Effects::AmbientLight { fps, saturation_boost } => {
+        Effects::AmbientLight => {
             ui.scope(|ui| {
                 ui.style_mut().spacing.item_spacing = theme.spacing.default;
 
                 show_brightness(ui, profile, update_lights);
-                show_direction(ui, profile, update_lights);
-
-                ui.horizontal(|ui| {
-                    *update_lights |= ui.add(Slider::new(fps, 1..=60)).changed();
-                    ui.label("FPS");
-                });
-                ui.horizontal(|ui| {
-                    *update_lights |= ui.add(Slider::new(saturation_boost, 0.0..=1.0)).changed();
-                    ui.label("Saturation Boost");
-                });
             });
         }
         Effects::Pomodoro { duration_mins } => {

@@ -17,7 +17,10 @@ struct ScreenDimensions {
     dest: (u32, u32),
 }
 
-pub fn play(manager: &mut Inner, fps: u8, saturation_boost: f32) {
+const AMBIENT_FPS: u8 = 60;
+const AMBIENT_SATURATION_BOOST: f32 = 1.0;
+
+pub fn play(manager: &mut Inner) {
     while !manager.stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
         let Ok(mut displays) = Display::all() else {
             thread::sleep(Duration::from_millis(500));
@@ -39,7 +42,7 @@ pub fn play(manager: &mut Inner, fps: u8, saturation_boost: f32) {
             dest: (4, 1),
         };
 
-        let seconds_per_frame = Duration::from_nanos(1_000_000_000 / u64::from(fps.max(1)));
+        let seconds_per_frame = Duration::from_nanos(1_000_000_000 / u64::from(AMBIENT_FPS));
         let mut resizer = fr::Resizer::new();
         let resize_options = ResizeOptions::new().use_alpha(false);
         let mut dst_image = fr::images::Image::new(dimensions.dest.0, dimensions.dest.1, fr::PixelType::U8x4);
@@ -51,7 +54,7 @@ pub fn play(manager: &mut Inner, fps: u8, saturation_boost: f32) {
 
             match capturer.frame(seconds_per_frame) {
                 Ok(frame) => {
-                    if let Some(rgb) = process_frame(frame, dimensions, &mut resizer, &mut dst_image, &resize_options, saturation_boost) {
+                    if let Some(rgb) = process_frame(frame, dimensions, &mut resizer, &mut dst_image, &resize_options) {
                         if !has_sent || rgb != last_rgb {
                             if let Err(err) = manager.keyboard.set_colors_to(&rgb) {
                                 eprintln!("AmbientLight HID error: {err}");
@@ -91,7 +94,6 @@ fn process_frame(
     resizer: &mut Resizer,
     dst_image: &mut fr::images::Image<'static>,
     resize_options: &ResizeOptions,
-    saturation_boost: f32,
 ) -> Option<[u8; 12]> {
     let Frame::PixelBuffer(buf) = frame else {
         unreachable!("Attempted to extract vec from Texture variant in the Ambient effect");
@@ -119,7 +121,7 @@ fn process_frame(
     }
 
     let mut img = photon_rs::PhotonImage::new(rgba.to_vec(), 4, 1);
-    photon_rs::colour_spaces::saturate_hsv(&mut img, saturation_boost);
+    photon_rs::colour_spaces::saturate_hsv(&mut img, AMBIENT_SATURATION_BOOST);
 
     // RGBA -> RGB
     let raw = img.get_raw_pixels();

@@ -15,6 +15,9 @@ where
     D: Deserializer<'de>,
 {
     let value = serde_json::Value::deserialize(deserializer)?;
+    if value.as_object().is_some_and(|map| map.contains_key("AmbientLight")) {
+        return Ok(Effects::AmbientLight);
+    }
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 

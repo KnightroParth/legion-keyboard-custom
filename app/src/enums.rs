@@ -9,10 +9,7 @@ pub enum Effects {
     Breath,
     Smooth,
     Wave,
-    AmbientLight {
-        fps: u8,
-        saturation_boost: f32,
-    },
+    AmbientLight,
     SmoothWave {
         mode: SwipeMode,
         clean_with_black: bool,

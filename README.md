@@ -5,7 +5,7 @@
 [![Build Status](https://github.com/KnightroParth/legion-keyboard-custom/actions/workflows/release-rust.yml/badge.svg)](https://github.com/KnightroParth/legion-keyboard-custom/actions/workflows/release-rust.yml)
 [![License: GPL-3.0](https://img.shields.io/github/license/KnightroParth/legion-keyboard-custom)](LICENSE)
 
-Legion RGB Control is a cross-platform tool for controlling the 4-zone RGB backlight on Lenovo Legion, Lenovo LOQ, and IdeaPad Gaming laptops — featuring hardware effects, audio & screen-reactive lighting, system monitoring, and WPM heatmaps.
+Legion RGB Control is a cross-platform tool for controlling the 4-zone RGB backlight on Lenovo Legion, Lenovo LOQ, and IdeaPad Gaming laptops — featuring hardware effects, audio & screen-reactive lighting, custom presets, and WPM heatmaps.
 
 ## Download
 Pre-built Windows & Linux binaries are available on the [Releases tab](https://github.com/KnightroParth/legion-keyboard-custom/releases).
@@ -16,7 +16,7 @@ Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB).
 - **Breath**: Pulses with selected colors.
 - **Smooth**: Smooth transitions between colors.
 - **Wave (Left/Right)**: Smooth rainbow wave effect.
-- **AmbientLight**: Reacts to screen content.
+- **AmbientLight**: Reacts to screen content (60 FPS, 100% saturation).
 - **SmoothWave**: Smooth wave implementation.
 - **Swipe**: Transitions colors from side to side.
 - **Ripple**: Interactive key-press ripple effect.
