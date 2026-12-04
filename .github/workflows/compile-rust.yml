@@ -14,12 +14,15 @@ jobs:
     name: Compile for ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: linux
-            os: ubuntu-latest
+            os: ubuntu-24.04
             artifact_name: target/debug/legion-kb-rgb
             asset_name: legion-kb-rgb-linux
+            triplet: x64-linux
+            vcpkgCommitId: '5d4a3dc90c0b3773f3bac81bf41297b54328f471'
           - name: windows
             os: windows-latest
             artifact_name: target/debug/legion-kb-rgb.exe
@@ -42,13 +45,25 @@ jobs:
 
       - name: Download dependencies (Linux)
         if: runner.os == 'Linux'
+        shell: bash
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y libunwind-dev libx11-dev nasm libasound2-dev libdbus-1-dev libudev-dev libxcb-randr0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libxi-dev libxtst-dev libusb-1.0-0-dev libpango1.0-dev libgtk-3-dev libxdo-dev libappindicator3-dev
-          sudo apt-get install -y libaom-dev libvpx-dev libyuv-dev
+          sudo apt-get install -y libunwind-dev libx11-dev nasm libasound2-dev libdbus-1-dev libudev-dev libxcb-randr0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libxi-dev libxtst-dev libusb-1.0-0-dev libpango1.0-dev libgtk-3-dev libxdo-dev libappindicator3-dev libclang-17-dev clang-17
+          echo "LIBCLANG_PATH=/usr/lib/llvm-17/lib" >> $GITHUB_ENV
 
-      - name: Set up VCPKG deps (Windows only)
+      - name: Install LLVM 16 (Windows)
         if: runner.os == 'Windows'
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "16.0.6"
+          directory: ${{ runner.temp }}/llvm
+
+      - name: Set LIBCLANG_PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Add-Content -Path $env:GITHUB_ENV -Value "LIBCLANG_PATH=$($env:LLVM_PATH)\bin"
+
+      - name: Set up VCPKG deps
         uses: lukka/run-vcpkg@v11
         id: runvcpkg
         with:
@@ -63,13 +78,7 @@ jobs:
         run: |
           echo "CXXFLAGS=-include cstdint" >> $GITHUB_ENV
 
-      - name: Build (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: cargo build --verbose --features scrap-pkg-config
-
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
+      - name: Build
         shell: bash
         run: cargo build --verbose
 
