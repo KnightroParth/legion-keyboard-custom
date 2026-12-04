@@ -2,12 +2,22 @@
 #![cfg_attr(test, windows_subsystem = "console")]
 
 mod cli;
+#[cfg(target_os = "linux")]
+mod daemon;
 #[cfg(target_os = "windows")]
 mod console;
 mod enums;
 mod gui;
+mod hotkey_service;
+mod hotkey_slots;
 mod manager;
 mod persist;
+#[cfg(target_os = "linux")]
+mod shortcut_listener;
+#[cfg(target_os = "linux")]
+mod osd;
+#[cfg(target_os = "linux")]
+mod battery;
 mod tray;
 mod util;
 
@@ -26,7 +36,7 @@ use eframe::{egui::IconData, epaint::Vec2};
 use gui::App;
 
 const APP_ICON: &[u8; 14987] = include_bytes!("../res/trayIcon.ico");
-const WINDOW_SIZE: Vec2 = Vec2::new(500., 460.);
+const WINDOW_SIZE: Vec2 = Vec2::new(760., 600.);
 #[cfg(target_os = "linux")]
 pub static DENY_HIDING: LazyLock<bool> = LazyLock::new(|| std::env::var("WAYLAND_DISPLAY").is_ok());
 #[cfg(not(target_os = "linux"))]
@@ -41,6 +51,9 @@ fn main() {
 
     #[cfg(target_os = "linux")]
     {
+        unsafe {
+            x11::xlib::XInitThreads();
+        }
         color_eyre::install().unwrap();
         init().unwrap();
     }
@@ -86,6 +99,13 @@ fn init() -> Result<()> {
             Ok(())
         }
         GuiCommand::Exit => Ok(()),
+        GuiCommand::Daemon => {
+            #[cfg(target_os = "linux")]
+            daemon::run();
+            #[cfg(not(target_os = "linux"))]
+            eprintln!("The background service is only available on Linux.");
+            Ok(())
+        }
     }
 }
 

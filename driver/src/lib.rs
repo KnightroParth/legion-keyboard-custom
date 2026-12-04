@@ -2,7 +2,7 @@ use error::{RangeError, RangeErrorKind, Result};
 use hidapi::{HidApi, HidDevice};
 use std::{
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         Arc,
     },
     thread,
@@ -10,6 +10,16 @@ use std::{
 };
 
 pub mod error;
+
+/// Keyboard-wide output level applied on top of whatever an effect requests:
+/// 2 = as requested, 1 = force hardware brightness Low, 0 = Low with colours scaled to [`DIM_PERCENT`].
+/// Only changes the brightness byte and colour bytes of the documented 0xCC report.
+static OUTPUT_LEVEL: AtomicU8 = AtomicU8::new(2);
+const DIM_PERCENT: u16 = 30;
+
+pub fn set_output_level(level: u8) {
+    OUTPUT_LEVEL.store(level.min(2), Ordering::SeqCst);
+}
 
 const KNOWN_DEVICE_INFOS: [(u16, u16, u16, u16); 12] = [
     (0x048d, 0xc995, 0xff89, 0x00cc), // 2024 Pro
@@ -80,11 +90,14 @@ impl Keyboard {
             }
         };
 
+        let level = OUTPUT_LEVEL.load(Ordering::SeqCst);
         payload[3] = keyboard_state.speed;
-        payload[4] = keyboard_state.brightness;
+        payload[4] = if level < 2 { *BRIGHTNESS_RANGE.start() } else { keyboard_state.brightness };
 
         if let BaseEffects::Static | BaseEffects::Breath = keyboard_state.effect_type {
-            payload[5..(12 + 5)].copy_from_slice(&keyboard_state.rgb_values[..12]);
+            for (out, &value) in payload[5..(12 + 5)].iter_mut().zip(&keyboard_state.rgb_values) {
+                *out = if level == 0 { (u16::from(value) * DIM_PERCENT / 100) as u8 } else { value };
+            }
         };
 
         Ok(payload)
@@ -215,9 +228,9 @@ pub fn get_keyboard(stop_signal: Arc<AtomicBool>) -> Result<Keyboard> {
 
             #[cfg(target_os = "linux")]
             {
-                let info_tuple = (d.vendor_id(), d.product_id());
+                let info_tuple = (d.vendor_id(), d.product_id(), d.usage_page(), d.usage());
 
-                KNOWN_DEVICE_INFOS.iter().any(|known| (known.0, known.1) == info_tuple)
+                KNOWN_DEVICE_INFOS.iter().any(|known| known == &info_tuple)
             }
         })
         .ok_or(error::Error::DeviceNotFound)?;
@@ -236,7 +249,8 @@ pub fn get_keyboard(stop_signal: Arc<AtomicBool>) -> Result<Keyboard> {
         stop_signal,
     };
 
-    keyboard.refresh()?;
+    // Do not send the default all-zero state on startup.
+    // Preserve the keyboard's current lighting until the user selects an effect.
     Ok(keyboard)
 }
 

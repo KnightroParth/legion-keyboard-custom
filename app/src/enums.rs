@@ -1,4 +1,4 @@
-use crate::manager::{custom_effect::CustomEffect, profile::Profile};
+use crate::manager::{custom_effect::CustomEffect, profile::Profile, zone_animation::ZoneAnimation};
 use serde::{Deserialize, Serialize};
 use strum_macros::{Display, EnumIter, EnumString, IntoStaticStr};
 
@@ -111,5 +111,7 @@ pub enum Brightness {
 pub enum Message {
     CustomEffect { effect: CustomEffect },
     Profile { profile: Profile },
+    ZoneAnimation { animation: ZoneAnimation },
+    Off,
     Exit,
 }
