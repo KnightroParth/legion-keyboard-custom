@@ -12,7 +12,7 @@ mod tray;
 mod util;
 
 use std::sync::LazyLock;
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
 use std::{cell::RefCell, rc::Rc};
 
 use std::sync::{
@@ -113,15 +113,15 @@ fn start_ui(output_type: OutputType, hide_window: bool) {
     std::thread::spawn(move || {
         gtk::init().unwrap();
 
-        let tray_icon = tray::build_tray(true);
-        has_tray_c.store(tray_icon.is_some(), Ordering::SeqCst);
+        let _tray_state = tray::build_tray(true);
+        has_tray_c.store(_tray_state.is_some(), Ordering::SeqCst);
 
         gtk::main();
     });
 
-    #[cfg(not(target_os = "linux"))]
-    let mut _tray_icon = Rc::new(RefCell::new(None));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    let _tray_icon: Rc<RefCell<Option<tray::TrayState>>> = Rc::new(RefCell::new(None));
+    #[cfg(target_os = "windows")]
     let tray_c = _tray_icon.clone();
 
     let app = App::new(output_type, has_tray, visible);
@@ -132,8 +132,9 @@ fn start_ui(output_type: OutputType, hide_window: bool) {
         Box::new(move |cc| {
             #[cfg(target_os = "windows")]
             {
-                tray_c.borrow_mut().replace(tray::build_tray(true));
-                has_tray_c.store(tray_c.borrow().is_some(), Ordering::SeqCst);
+                let tray_state = tray::build_tray(true);
+                has_tray_c.store(tray_state.is_some(), Ordering::SeqCst);
+                *tray_c.borrow_mut() = tray_state;
             }
             Ok(Box::new(app.init(cc)))
         }),

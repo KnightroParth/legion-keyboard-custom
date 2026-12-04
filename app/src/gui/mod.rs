@@ -17,7 +17,7 @@ use eframe::{
 
 use egui_notify::Toasts;
 use strum::IntoEnumIterator;
-use tray_icon::menu::MenuEvent;
+use tray_icon::{menu::MenuEvent, MouseButton, MouseButtonState, TrayIconEvent};
 
 use crate::{
     cli::OutputType,
@@ -39,28 +39,107 @@ pub mod style;
 mod win_window {
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt};
 
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThreadId() -> u32;
+    }
+
     #[link(name = "user32")]
     extern "system" {
+        fn EnumThreadWindows(
+            dw_thread_id: u32,
+            lp_fn: unsafe extern "system" fn(*mut core::ffi::c_void, isize) -> i32,
+            l_param: isize,
+        ) -> i32;
+        fn GetWindowTextW(h_wnd: *mut core::ffi::c_void, lp_string: *mut u16, n_max_count: i32) -> i32;
         fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> *mut core::ffi::c_void;
         fn ShowWindow(h_wnd: *mut core::ffi::c_void, n_cmd_show: i32) -> i32;
         fn IsIconic(h_wnd: *mut core::ffi::c_void) -> i32;
+        fn GetForegroundWindow() -> *mut core::ffi::c_void;
+        fn GetWindowThreadProcessId(h_wnd: *mut core::ffi::c_void, lpdw_process_id: *mut u32) -> u32;
+        fn AttachThreadInput(id_attach: u32, id_attach_to: u32, f_attach: i32) -> i32;
+        fn BringWindowToTop(h_wnd: *mut core::ffi::c_void) -> i32;
         fn SetForegroundWindow(h_wnd: *mut core::ffi::c_void) -> i32;
+        fn PostMessageW(h_wnd: *mut core::ffi::c_void, msg: u32, w_param: usize, l_param: isize) -> i32;
     }
 
-    pub fn set_visible(visible: bool) {
-        let title: Vec<u16> = OsStr::new("Legion RGB").encode_wide().chain(std::iter::once(0)).collect();
+    const WM_CLOSE: u32 = 0x0010;
+
+    unsafe extern "system" fn enum_thread_window_cb(hwnd: *mut core::ffi::c_void, l_param: isize) -> i32 {
+        let mut buf = [0u16; 64];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if title == "Legion RGB" {
+                let target = l_param as *mut isize;
+                *target = hwnd as isize;
+                return 0;
+            }
+        }
+        1
+    }
+
+    pub fn find_main_hwnd() -> isize {
+        let mut hwnd: isize = 0;
         unsafe {
-            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-            if !hwnd.is_null() {
-                if visible {
-                    ShowWindow(hwnd, 5); // SW_SHOW
-                    if IsIconic(hwnd) != 0 {
-                        ShowWindow(hwnd, 9); // SW_RESTORE
-                    }
-                    SetForegroundWindow(hwnd);
+            let tid = GetCurrentThreadId();
+            EnumThreadWindows(tid, enum_thread_window_cb, (&mut hwnd as *mut isize) as isize);
+            if hwnd == 0 {
+                let title: Vec<u16> = OsStr::new("Legion RGB").encode_wide().chain(std::iter::once(0)).collect();
+                hwnd = FindWindowW(std::ptr::null(), title.as_ptr()) as isize;
+            }
+        }
+        hwnd
+    }
+
+    pub fn set_visible(hwnd_raw: isize, visible: bool) {
+        let hwnd = if hwnd_raw != 0 {
+            hwnd_raw as *mut core::ffi::c_void
+        } else {
+            find_main_hwnd() as *mut core::ffi::c_void
+        };
+        if hwnd.is_null() {
+            return;
+        }
+
+        unsafe {
+            if visible {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, 9); // SW_RESTORE
                 } else {
-                    ShowWindow(hwnd, 0); // SW_HIDE
+                    ShowWindow(hwnd, 5); // SW_SHOW
                 }
+
+                let fg_hwnd = GetForegroundWindow();
+                let fg_tid = if !fg_hwnd.is_null() {
+                    GetWindowThreadProcessId(fg_hwnd, std::ptr::null_mut())
+                } else {
+                    0
+                };
+                let cur_tid = GetCurrentThreadId();
+                let attached = fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, 1) != 0;
+
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+
+                if attached {
+                    AttachThreadInput(cur_tid, fg_tid, 0);
+                }
+            } else {
+                ShowWindow(hwnd, 0); // SW_HIDE
+            }
+        }
+    }
+
+    pub fn request_close(hwnd_raw: isize) {
+        let hwnd = if hwnd_raw != 0 {
+            hwnd_raw as *mut core::ffi::c_void
+        } else {
+            find_main_hwnd() as *mut core::ffi::c_void
+        };
+        if !hwnd.is_null() {
+            unsafe {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
         }
     }
@@ -73,6 +152,9 @@ pub struct App {
 
     has_tray: Arc<AtomicBool>,
     visible: Arc<AtomicBool>,
+    exited: Arc<AtomicBool>,
+    #[cfg(target_os = "windows")]
+    win_hwnd: isize,
 
     manager: Option<EffectManager>,
     state_changed: bool,
@@ -161,6 +243,9 @@ impl App {
 
             has_tray,
             visible,
+            exited: Arc::new(AtomicBool::new(false)),
+            #[cfg(target_os = "windows")]
+            win_hwnd: 0,
 
             manager,
             // Default to true for an instant update on launch
@@ -188,37 +273,100 @@ impl App {
         app
     }
 
-    pub fn init(self, cc: &CreationContext<'_>) -> Self {
+    pub fn init(mut self, cc: &CreationContext<'_>) -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            self.win_hwnd = win_window::find_main_hwnd();
+            if !self.visible.load(Ordering::SeqCst) {
+                win_window::set_visible(self.win_hwnd, false);
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
         if !*DENY_HIDING {
             cc.egui_ctx.send_viewport_cmd(ViewportCommand::Visible(self.visible.load(Ordering::SeqCst)));
         }
 
-        let egui_ctx = cc.egui_ctx.clone();
-        let gui_tx = self.gui_tx.clone();
-        let has_tray = self.has_tray.clone();
-        let manager_handle = self.manager.as_ref().map(EffectManager::handle);
+        enum TrayAction {
+            Show,
+            Quit,
+        }
 
+        let (tray_tx, tray_rx) = crossbeam_channel::unbounded::<TrayAction>();
+
+        let menu_tx = tray_tx.clone();
         std::thread::spawn(move || loop {
             if let Ok(event) = MenuEvent::receiver().recv() {
                 if event.id == SHOW_ID {
-                    egui_ctx.send_viewport_cmd(ViewportCommand::Visible(true));
-                    egui_ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                    egui_ctx.send_viewport_cmd(ViewportCommand::Focus);
-                    #[cfg(target_os = "windows")]
-                    win_window::set_visible(true);
-                    egui_ctx.request_repaint();
+                    let _ = menu_tx.send(TrayAction::Show);
                 } else if event.id == QUIT_ID {
-                    has_tray.store(false, Ordering::SeqCst);
-                    let _ = gui_tx.send(GuiMessage::Quit);
-                    egui_ctx.send_viewport_cmd(ViewportCommand::Close);
-                    egui_ctx.request_repaint();
+                    let _ = menu_tx.send(TrayAction::Quit);
+                }
+            }
+        });
 
-                    // Fallback exit if window is hidden and Windows doesn't wake update()
-                    thread::sleep(Duration::from_millis(250));
-                    if let Some(ref handle) = manager_handle {
-                        handle.shutdown();
+        let icon_tx = tray_tx;
+        std::thread::spawn(move || loop {
+            if let Ok(event) = TrayIconEvent::receiver().recv() {
+                match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
                     }
-                    process::exit(0);
+                    | TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        let _ = icon_tx.send(TrayAction::Show);
+                    }
+                    _ => {}
+                }
+            }
+        });
+
+        let egui_ctx = cc.egui_ctx.clone();
+        let gui_tx = self.gui_tx.clone();
+        let has_tray = self.has_tray.clone();
+        let visible = self.visible.clone();
+        let exited = self.exited.clone();
+        let manager_handle = self.manager.as_ref().map(EffectManager::handle);
+        #[cfg(target_os = "windows")]
+        let win_hwnd = self.win_hwnd;
+
+        std::thread::spawn(move || {
+            while let Ok(action) = tray_rx.recv() {
+                match action {
+                    TrayAction::Show => {
+                        visible.store(true, Ordering::SeqCst);
+                        #[cfg(target_os = "windows")]
+                        win_window::set_visible(win_hwnd, true);
+                        egui_ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+                        egui_ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+                        egui_ctx.send_viewport_cmd(ViewportCommand::Focus);
+                        egui_ctx.request_repaint();
+                    }
+                    TrayAction::Quit => {
+                        has_tray.store(false, Ordering::SeqCst);
+                        let _ = gui_tx.send(GuiMessage::Quit);
+                        egui_ctx.send_viewport_cmd(ViewportCommand::Close);
+                        #[cfg(target_os = "windows")]
+                        win_window::request_close(win_hwnd);
+                        egui_ctx.request_repaint();
+
+                        // Give eframe a short window to wake up, save settings, drop the tray icon, and exit cleanly.
+                        for _ in 0..15 {
+                            if exited.load(Ordering::SeqCst) {
+                                return;
+                            }
+                            thread::sleep(Duration::from_millis(20));
+                        }
+
+                        if let Some(ref handle) = manager_handle {
+                            handle.shutdown();
+                            thread::sleep(Duration::from_millis(60));
+                        }
+                        process::exit(0);
+                    }
                 }
             }
         });
@@ -259,7 +407,7 @@ impl eframe::App for App {
         if let Ok(message) = self.gui_rx.try_recv() {
             match message {
                 GuiMessage::CycleProfiles => self.cycle_profiles(),
-                GuiMessage::Quit => self.exit_app(),
+                GuiMessage::Quit => self.exit_app(ctx),
             }
         }
 
@@ -274,11 +422,11 @@ impl eframe::App for App {
         }
 
         if self.instance_not_unique && modals::unique_instance(ctx) {
-            self.exit_app();
+            self.exit_app(ctx);
         }
 
         if !self.instance_not_unique && self.manager.is_none() && modals::manager_error(ctx) {
-            self.exit_app();
+            self.exit_app(ctx);
         }
 
         TopBottomPanel::top("top-panel").show(ctx, |ui| {
@@ -287,7 +435,7 @@ impl eframe::App for App {
         });
 
         CentralPanel::default()
-            .frame(Frame::new().inner_margin(self.theme.spacing.large).fill(self.theme.glass_fill()))
+            .frame(Frame::new().inner_margin(self.theme.spacing.large).fill(Color32::from_gray(26)))
             .show(ctx, |ui| {
                 ui.style_mut().spacing.item_spacing = Vec2::splat(self.theme.spacing.large);
                 self.show_ui_elements(ctx, ui);
@@ -301,6 +449,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.exited.store(true, Ordering::SeqCst);
         let SavedItems { profiles, custom_effects, .. } = self.saved_items.clone();
 
         let mut settings = Settings::new(profiles, custom_effects, self.current_profile.clone());
@@ -339,12 +488,9 @@ impl App {
         ctx.set_style(style);
     }
 
-    fn exit_app(&mut self) {
-        use eframe::App;
-
-        self.on_exit(None);
-
-        process::exit(0);
+    fn exit_app(&mut self, ctx: &Context) {
+        self.has_tray.store(false, Ordering::SeqCst);
+        ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 
     fn cycle_profiles(&mut self) {
@@ -394,7 +540,7 @@ impl App {
                 self.show_effect_ui(ui);
 
                 self.saved_items
-                    .show(ctx, ui, &mut self.current_profile, &mut self.loaded_effect, &self.theme, &mut self.state_changed);
+                    .show(ctx, ui, &mut self.current_profile, &mut self.loaded_effect, &self.theme.spacing, &mut self.state_changed);
             });
 
             ui.vertical_centered_justified(|ui| {
@@ -404,9 +550,8 @@ impl App {
                 }
 
                 Frame {
-                    corner_radius: CornerRadius::same(self.theme.glass_radius() as u8),
-                    fill: self.theme.glass_fill(),
-                    stroke: self.theme.glass_stroke(),
+                    corner_radius: CornerRadius::same(6),
+                    fill: Color32::from_gray(20),
                     ..Frame::default()
                 }
                 .show(ui, |ui| {
@@ -464,10 +609,12 @@ impl App {
             let SavedItems { profiles, custom_effects, .. } = self.saved_items.clone();
             Settings::new(profiles, custom_effects, self.current_profile.clone()).save();
 
+            self.visible.store(false, Ordering::SeqCst);
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            #[cfg(not(target_os = "windows"))]
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
             #[cfg(target_os = "windows")]
-            win_window::set_visible(false);
+            win_window::set_visible(self.win_hwnd, false);
         }
     }
 }

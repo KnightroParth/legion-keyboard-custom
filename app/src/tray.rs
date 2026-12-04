@@ -32,16 +32,26 @@ fn build_tray_menu(items: &TrayMenuItems, has_gui: bool) -> Menu {
     menu
 }
 
-pub fn build_tray(has_gui: bool) -> Option<TrayIcon> {
+pub struct TrayState {
+    #[allow(dead_code)]
+    icon: TrayIcon,
+    #[allow(dead_code)]
+    items: TrayMenuItems,
+}
+
+pub fn build_tray(has_gui: bool) -> Option<TrayState> {
     let items = TrayMenuItems::build();
     let menu = build_tray_menu(&items, has_gui);
 
-    TrayIconBuilder::new()
+    let icon = TrayIconBuilder::new()
         .with_tooltip("Legion Keyboard Control")
         .with_icon(load_tray_icon(APP_ICON))
         .with_menu(Box::new(menu))
+        .with_menu_on_left_click(false)
         .build()
-        .ok()
+        .ok()?;
+
+    Some(TrayState { icon, items })
 }
 
 #[must_use]
