@@ -236,9 +236,6 @@ pub struct App {
 }
 
 pub enum GuiMessage {
-    /// Cycle on the GUI thread (non-Linux listener).
-    #[cfg_attr(target_os = "linux", allow(dead_code))]
-    CycleProfiles,
     /// The hotkey thread already changed the lighting; refresh from the shared settings.
     HotkeyApplied,
     Quit,
@@ -361,11 +358,13 @@ impl App {
                 app.current_profile = profile;
                 app.lighting_off = false;
                 app.state_changed = true;
+                app.skip_hotkey_index_sync = false;
             }
             OutputType::Custom(effect) => {
                 app.loaded_effect = LoadedEffect::queued(effect);
                 app.lighting_off = false;
                 app.state_changed = true;
+                app.skip_hotkey_index_sync = false;
             }
             OutputType::NoArgs => {}
             OutputType::Exit => unreachable!("Exiting the app supersedes starting the GUI"),
@@ -493,7 +492,6 @@ impl App {
 
         let ctx = cc.egui_ctx.clone();
         let gui_tx_c = self.gui_tx.clone();
-        #[cfg(target_os = "linux")]
         let (shared, handle) = (self.shared.clone(), self.manager.as_ref().map(|m| m.handle()));
         if self.manager.is_some() {
             #[cfg(target_os = "linux")]
@@ -542,7 +540,14 @@ impl App {
                     let keys = state.get_keys();
                     if keys.contains(&Keycode::LMeta) && keys.contains(&Keycode::RAlt) {
                         if !lock_switching {
-                            let _ = gui_tx_c.send(GuiMessage::CycleProfiles);
+                            let result = {
+                                let mut settings = shared.lock().unwrap();
+                                let result = hotkey_service::cycle(&mut settings, handle.as_ref());
+                                settings.save();
+                                result
+                            };
+                            eprintln!("Legion RGB hotkey: {result}");
+                            let _ = gui_tx_c.send(GuiMessage::HotkeyApplied);
                             ctx.request_repaint();
                             lock_switching = true;
                         }
@@ -564,7 +569,6 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &eframe::egui::Context, _frame: &mut eframe::Frame) {
         while let Ok(message) = self.gui_rx.try_recv() {
             match message {
-                GuiMessage::CycleProfiles => self.cycle_profiles(),
                 GuiMessage::HotkeyApplied => self.pull(),
                 GuiMessage::Quit => self.exit_app(ctx),
             }
@@ -669,20 +673,6 @@ impl App {
     fn exit_app(&mut self, ctx: &Context) {
         self.has_tray.store(false, Ordering::SeqCst);
         ctx.send_viewport_cmd(ViewportCommand::Close);
-    }
-
-    /// GUI-thread cycle (used by the non-Linux listener).
-    fn cycle_profiles(&mut self) {
-        self.push(false);
-        let handle = self.manager.as_ref().map(|m| m.handle());
-        let result = {
-            let mut settings = self.shared.lock().unwrap();
-            let result = hotkey_service::cycle(&mut settings, handle.as_ref());
-            settings.save();
-            result
-        };
-        eprintln!("Legion RGB hotkey: {result}");
-        self.pull();
     }
 
     /// Play a slot now (Apply button) and record it as the current cycle position.
@@ -934,7 +924,7 @@ impl App {
             None => {}
         }
         ui.add_space(8.0);
-        ui.small("Fn + Space itself is handled by the keyboard firmware and is not visible to Linux, so it cannot trigger this cycle.");
+        ui.small("Fn + Space itself is handled by the keyboard firmware and is not visible to the OS, so it cannot trigger this cycle.");
     }
 
     fn show_studio_tab(&mut self, ui: &mut eframe::egui::Ui) {
