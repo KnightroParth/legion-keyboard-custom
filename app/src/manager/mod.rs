@@ -74,7 +74,7 @@ impl EffectManager {
             .change_context(ManagerCreationError::AcquireKeyboard)
             .attach_printable("Ensure that you have a supported model and that the application has access to it.")
             .attach_printable("On Linux, you may need to configure additional permissions")
-            .attach_printable("https://github.com/4JX/L5P-Keyboard-RGB#usage")?;
+            .attach_printable("https://github.com/KnightroParth/legion-keyboard-custom/blob/main/docs/Fedora-Guide.md#keyboard-permissions-udev-rules")?;
 
         let (tx, rx) = crossbeam_channel::unbounded::<Message>();
 

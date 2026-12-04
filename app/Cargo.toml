@@ -1,9 +1,10 @@
 [package]
 name = "legion-kb-rgb"
 version = "0.20.7"
-authors = ["4JX"]
+authors = ["4JX", "KnightroParth"]
 edition = "2021"
-homepage = "https://github.com/4JX/L5P-Keyboard-RGB"
+homepage = "https://github.com/KnightroParth/legion-keyboard-custom"
+repository = "https://github.com/KnightroParth/legion-keyboard-custom"
 license = "GPL-3.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

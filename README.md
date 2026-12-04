@@ -1,10 +1,15 @@
 # Legion RGB Control
 
-Legion RGB Control is a tool for controlling the RGB backlight on Lenovo Legion, Lenovo LOQ and Ideapad laptops.
+[![GitHub Stars](https://img.shields.io/github/stars/KnightroParth/legion-keyboard-custom?style=social)](https://github.com/KnightroParth/legion-keyboard-custom/stargazers)
+[![GitHub Release](https://img.shields.io/github/v/release/KnightroParth/legion-keyboard-custom?include_prereleases)](https://github.com/KnightroParth/legion-keyboard-custom/releases)
+[![Build Status](https://github.com/KnightroParth/legion-keyboard-custom/actions/workflows/release-rust.yml/badge.svg)](https://github.com/KnightroParth/legion-keyboard-custom/actions/workflows/release-rust.yml)
+[![License: GPL-3.0](https://img.shields.io/github/license/KnightroParth/legion-keyboard-custom)](LICENSE)
+
+Legion RGB Control is a cross-platform tool for controlling the 4-zone RGB backlight on Lenovo Legion, Lenovo LOQ, and IdeaPad Gaming laptops — featuring hardware effects, audio & screen-reactive lighting, system monitoring, and WPM heatmaps.
 
 ## Download
-Builds are available on the [releases tab](https://github.com/KnightroParth/legion-keyboard-custom/releases).
-Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB)
+Pre-built Windows & Linux binaries are available on the [Releases tab](https://github.com/KnightroParth/legion-keyboard-custom/releases).
+Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB).
 
 ## Available Effects
 - **Static**: Selected colors stay constant.
@@ -61,3 +66,10 @@ Requires Rust and Git.
    ```sh
    cargo build --release
    ```
+
+**Linux users:** Remember to configure udev rules so you can run without `sudo` — see [Keyboard Permissions (udev Rules)](docs/Fedora-Guide.md#keyboard-permissions-udev-rules).
+
+## Support & Contributing
+- **Enjoying the app?** Please consider leaving a ⭐ **[Star on GitHub](https://github.com/KnightroParth/legion-keyboard-custom)** to help more Lenovo laptop owners discover it!
+- **Laptop model not detected?** Open a [Keyboard Support issue](https://github.com/KnightroParth/legion-keyboard-custom/issues/new?template=unsupported_keyboard.yml) with your hardware IDs so we can add support.
+- **Want to contribute?** Check out [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.

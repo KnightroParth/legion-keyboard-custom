@@ -36,7 +36,7 @@ pub fn manager_error(ctx: &Context) -> bool {
             ui.vertical(|ui| {
                 Frame::NONE.inner_margin(ModalStyle::default().body_margin).show(ui, |ui| {
                     ui.colored_label(Color32::from_hex("#ff9900").unwrap(), "On Linux, you may need to configure additional permissions:");
-                    let url = "https://github.com/4JX/L5P-Keyboard-RGB#usage";
+                    let url = "https://github.com/KnightroParth/legion-keyboard-custom/blob/main/docs/Fedora-Guide.md#keyboard-permissions-udev-rules";
                     if ui.link(url).clicked() {
                         let _ = open::that(url);
                     }
@@ -79,14 +79,21 @@ pub fn about(ctx: &Context) -> Modal {
     modal.show(|ui| {
         modal.title(ui, "About");
         modal.frame(ui, |ui| {
-            modal.body(ui, "A program made by 4JX.");
+            modal.body(ui, "Maintained by KnightroParth (originally by 4JX).");
             // Try to match the modal's overall margin
             ui.vertical(|ui| {
                 Frame::NONE.inner_margin(ModalStyle::default().body_margin).show(ui, |ui| {
-                    ui.label("Something's not working?");
-                    let url = "https://github.com/4JX/L5P-Keyboard-RGB/issues";
-                    if ui.link(url).clicked() {
-                        let _ = open::that(url);
+                    ui.label("Enjoying the app? Leave a star or check for updates:");
+                    let repo_url = "https://github.com/KnightroParth/legion-keyboard-custom";
+                    if ui.link(repo_url).clicked() {
+                        let _ = open::that(repo_url);
+                    }
+
+                    ui.add_space(4.0);
+                    ui.label("Something's not working or want a new feature?");
+                    let issues_url = "https://github.com/KnightroParth/legion-keyboard-custom/issues";
+                    if ui.link(issues_url).clicked() {
+                        let _ = open::that(issues_url);
                     }
                 });
             });

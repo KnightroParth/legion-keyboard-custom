@@ -7,6 +7,8 @@ use egui_file::FileDialog;
 use egui_notify::Toasts;
 use std::{path::PathBuf, time::Duration};
 
+const REPO_URL: &str = "https://github.com/KnightroParth/legion-keyboard-custom";
+
 use crate::{
     gui::modals,
     manager::{custom_effect::CustomEffect, profile::Profile},
@@ -125,6 +127,16 @@ impl MenuBarState {
             let about_modal = modals::about(ctx);
             if ui.button("About").clicked() {
                 about_modal.open();
+            }
+
+            if ui
+                .button("Leave a Star")
+                .on_hover_text("Enjoying Legion RGB? Leave a star on GitHub!")
+                .clicked()
+            {
+                if open::that(REPO_URL).is_err() {
+                    toasts.error("Could not open browser.").duration(Some(Duration::from_millis(5000))).closable(true);
+                }
             }
 
             if !*DENY_HIDING && ui.button("Exit").clicked() {
