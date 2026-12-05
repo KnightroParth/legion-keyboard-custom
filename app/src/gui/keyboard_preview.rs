@@ -105,7 +105,7 @@ pub fn show(ui: &mut Ui, colors: &[u8; 12], selected_zone: Option<usize>, intera
 
     // Center chassis horizontally if width exceeded our max key unit scale
     let chassis = Rect::from_min_size(Pos2::new(rect.center().x - draw_width / 2.0, rect.top()), Vec2::new(draw_width, height));
-    painter.rect(chassis, CornerRadius::same(8), BG_EXTREME, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+    painter.rect(chassis, CornerRadius::same(8), BG_EXTREME, Stroke::new(1.0_f32, BORDER_SUBTLE), StrokeKind::Inside);
 
     let zone_color = |z: usize| to_color([colors[z * 3], colors[z * 3 + 1], colors[z * 3 + 2]]);
     let mut clicked = None;
@@ -143,13 +143,13 @@ pub fn show(ui: &mut Ui, colors: &[u8; 12], selected_zone: Option<usize>, intera
             let is_selected = selected_zone == Some(zone);
             let hovered = interactive && hover.is_some_and(|p| key.contains(p));
             let stroke = if is_selected {
-                Stroke::new(1.5, ACCENT_LEGION)
+                Stroke::new(1.5_f32, ACCENT_LEGION)
             } else if hovered {
-                Stroke::new(1.2, Color32::WHITE)
+                Stroke::new(1.2_f32, Color32::WHITE)
             } else if lit {
-                Stroke::new(0.6, Color32::from_rgba_unmultiplied(255, 255, 255, 55))
+                Stroke::new(0.6_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 55))
             } else {
-                Stroke::new(0.6, Color32::from_rgb(56, 60, 72))
+                Stroke::new(0.6_f32, Color32::from_rgb(56, 60, 72))
             };
 
             painter.rect(key, CornerRadius::same(3), fill, stroke, StrokeKind::Inside);

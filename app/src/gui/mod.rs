@@ -408,6 +408,7 @@ impl App {
         app
     }
 
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     pub fn init(mut self, cc: &CreationContext<'_>) -> Self {
         #[cfg(target_os = "windows")]
         {
@@ -612,7 +613,7 @@ impl eframe::App for App {
             .frame(
                 Frame::new()
                     .fill(BG_EXTREME)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                     .inner_margin(Margin::symmetric(12, 6)),
             )
             .show(ctx, |ui| {
@@ -626,7 +627,7 @@ impl eframe::App for App {
             .frame(
                 Frame::new()
                     .fill(BG_SURFACE)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                     .inner_margin(Margin::symmetric(14, 8)),
             )
             .show(ctx, |ui| {
@@ -640,7 +641,7 @@ impl eframe::App for App {
                 .frame(
                     Frame::new()
                         .fill(Color32::from_rgb(20, 22, 27))
-                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                        .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                         .inner_margin(Margin::symmetric(10, 12)),
                 )
                 .show(ctx, |ui| {
@@ -725,6 +726,7 @@ impl App {
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 
+    #[cfg_attr(target_os = "windows", allow(unused_variables))]
     fn hide_to_tray(&mut self, ctx: &Context) {
         if *DENY_HIDING || !self.has_tray.load(Ordering::Relaxed) {
             return;
@@ -810,7 +812,7 @@ impl App {
                 let text = RichText::new(label).strong().color(if selected { Color32::WHITE } else { TEXT_MUTED });
                 let btn = eframe::egui::Button::new(text)
                     .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
-                    .stroke(if selected { Stroke::new(1.0, ACCENT_LEGION) } else { Stroke::NONE })
+                    .stroke(if selected { Stroke::new(1.0_f32, ACCENT_LEGION) } else { Stroke::NONE })
                     .corner_radius(CornerRadius::same(6));
                 if ui.add(btn).clicked() {
                     self.tab = tab;
@@ -824,7 +826,7 @@ impl App {
                     .add(
                         eframe::egui::Button::new(RichText::new(power_label).small().strong())
                             .fill(power_fill)
-                            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                             .corner_radius(CornerRadius::same(6)),
                     )
                     .clicked()
@@ -851,7 +853,7 @@ impl App {
                 let status = self.active_mode_label();
                 Frame::new()
                     .fill(BG_SURFACE)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
@@ -944,7 +946,7 @@ impl App {
     fn sidebar_button(&self, ui: &mut Ui, label: &str, selected: bool) -> eframe::egui::Response {
         let width = ui.available_width();
         let fill = if selected { ACCENT_SOFT } else { Color32::TRANSPARENT };
-        let stroke = if selected { Stroke::new(1.0, ACCENT_LEGION) } else { Stroke::NONE };
+        let stroke = if selected { Stroke::new(1.0_f32, ACCENT_LEGION) } else { Stroke::NONE };
         let text = RichText::new(label).color(if selected { Color32::WHITE } else { TEXT_PRIMARY });
         let btn = eframe::egui::Button::new(text).min_size(Vec2::new(width, 26.0)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(6));
         ui.with_layout(Layout::top_down_justified(Align::Min), |ui| ui.add(btn)).inner
@@ -994,7 +996,7 @@ impl App {
                         ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                         for i in 0..4 {
                             let is_sel = can_tweak_colors && self.selected_zone == Some(i);
-                            let border = if is_sel { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                            let border = if is_sel { Stroke::new(1.5_f32, ACCENT_LEGION) } else { Stroke::new(1.0_f32, BORDER_SUBTLE) };
                             let fill = if is_sel { ACCENT_SOFT } else { BG_SURFACE_ALT };
                             Frame::new()
                                 .fill(fill)
@@ -1017,7 +1019,7 @@ impl App {
 
                         Frame::new()
                             .fill(BG_SURFACE_ALT)
-                            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                            .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                             .corner_radius(CornerRadius::same(7))
                             .inner_margin(Margin::symmetric(8, 5))
                             .show(ui, |ui| {
@@ -1090,7 +1092,7 @@ impl App {
                 let bands = self.telemetry.as_ref().map(|t| t.read_audio_bands()).unwrap_or([0.0; 4]);
                 Frame::new()
                     .fill(BG_EXTREME)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
@@ -1118,7 +1120,7 @@ impl App {
                 };
                 Frame::new()
                     .fill(BG_EXTREME)
-                    .stroke(Stroke::new(1.0, badge_col))
+                    .stroke(Stroke::new(1.0_f32, badge_col))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
@@ -1128,7 +1130,7 @@ impl App {
             Effects::Pomodoro { duration_mins } => {
                 Frame::new()
                     .fill(BG_EXTREME)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(8, 3))
                     .show(ui, |ui| {
@@ -1226,7 +1228,7 @@ impl App {
                         .add(
                             eframe::egui::Button::new(RichText::new("Hide to Tray").small())
                                 .fill(BG_SURFACE_ALT)
-                                .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                                .stroke(Stroke::new(1.0_f32, BORDER_SUBTLE))
                                 .corner_radius(CornerRadius::same(6)),
                         )
                         .clicked()
@@ -1287,7 +1289,7 @@ impl App {
         let Some(name) = self.editing_profile.clone() else { return };
         Frame::new()
             .fill(ACCENT_SOFT)
-            .stroke(Stroke::new(1.0, ACCENT_LEGION))
+            .stroke(Stroke::new(1.0_f32, ACCENT_LEGION))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {

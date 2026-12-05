@@ -156,7 +156,7 @@ impl SavedItems {
                                 let name = prof.name.as_deref().unwrap_or("Unnamed");
                                 let selected = active_animation.is_none() && loaded_effect.is_none() && current_profile == prof;
                                 let fill = if selected { ACCENT_SOFT } else { BG_SURFACE_ALT };
-                                let stroke = if selected { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                                let stroke = if selected { Stroke::new(1.5_f32, ACCENT_LEGION) } else { Stroke::new(1.0_f32, BORDER_SUBTLE) };
                                 let card = Frame::new()
                                     .fill(fill)
                                     .stroke(stroke)
@@ -187,7 +187,7 @@ impl SavedItems {
                                 for (idx, animation) in animations.iter().enumerate() {
                                     let selected = active_animation == Some(animation.name.as_str());
                                     let fill = if selected { ACCENT_SOFT } else { BG_SURFACE_ALT };
-                                    let stroke = if selected { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                                    let stroke = if selected { Stroke::new(1.5_f32, ACCENT_LEGION) } else { Stroke::new(1.0_f32, BORDER_SUBTLE) };
                                     let (sample_colors, _) = animation.sample((time_secs * 1000.0) as u64);
                                     let card = Frame::new()
                                         .fill(fill)
@@ -222,7 +222,7 @@ impl SavedItems {
                                 let name = effect.name.as_deref().unwrap_or("Unnamed");
                                 let selected = loaded_effect.is_playing() && &loaded_effect.effect == effect;
                                 let fill = if selected { ACCENT_SOFT } else { BG_SURFACE_ALT };
-                                let stroke = if selected { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                                let stroke = if selected { Stroke::new(1.5_f32, ACCENT_LEGION) } else { Stroke::new(1.0_f32, BORDER_SUBTLE) };
                                 let colors = sample_effect_colors(effect, time_secs);
                                 let card = Frame::new()
                                     .fill(fill)

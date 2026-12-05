@@ -92,7 +92,7 @@ impl PresetCatalog {
                 };
 
                 let fill = if is_active { ACCENT_SOFT } else { BG_SURFACE_ALT };
-                let stroke = if is_active { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                let stroke = if is_active { Stroke::new(1.5_f32, ACCENT_LEGION) } else { Stroke::new(1.0_f32, BORDER_SUBTLE) };
 
                 let card = Frame::new()
                     .fill(fill)
