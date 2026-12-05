@@ -2,7 +2,7 @@ use error::{RangeError, RangeErrorKind, Result};
 use hidapi::{HidApi, HidDevice};
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
         Arc,
     },
     thread,
@@ -59,6 +59,7 @@ pub struct Keyboard {
     keyboard_hid: HidDevice,
     current_state: LightingState,
     stop_signal: Arc<AtomicBool>,
+    color_observer: Option<Arc<[AtomicU32; 4]>>,
 }
 
 #[allow(dead_code)]
@@ -103,10 +104,24 @@ impl Keyboard {
         Ok(payload)
     }
 
+    pub fn set_color_observer(&mut self, observer: Arc<[AtomicU32; 4]>) {
+        self.color_observer = Some(observer);
+    }
+
     pub fn refresh(&mut self) -> Result<()> {
         let payload = self.build_payload()?;
 
         self.keyboard_hid.send_feature_report(&payload)?;
+
+        if let Some(observer) = &self.color_observer {
+            if matches!(self.current_state.effect_type, BaseEffects::Static | BaseEffects::Breath) {
+                for (zone, slot) in observer.iter().enumerate() {
+                    let base = 5 + zone * 3;
+                    let packed = (u32::from(payload[base]) << 16) | (u32::from(payload[base + 1]) << 8) | u32::from(payload[base + 2]);
+                    slot.store(packed, Ordering::Relaxed);
+                }
+            }
+        }
 
         Ok(())
     }
@@ -243,10 +258,11 @@ pub fn get_keyboard(stop_signal: Arc<AtomicBool>) -> Result<Keyboard> {
         rgb_values: [0; 12],
     };
 
-    let mut keyboard = Keyboard {
+    let keyboard = Keyboard {
         keyboard_hid,
         current_state,
         stop_signal,
+        color_observer: None,
     };
 
     // Do not send the default all-zero state on startup.

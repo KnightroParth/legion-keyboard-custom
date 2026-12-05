@@ -36,7 +36,8 @@ use eframe::{egui::IconData, epaint::Vec2};
 use gui::App;
 
 const APP_ICON: &[u8; 14987] = include_bytes!("../res/trayIcon.ico");
-const WINDOW_SIZE: Vec2 = Vec2::new(760., 600.);
+const WINDOW_SIZE: Vec2 = Vec2::new(880., 660.);
+const MIN_WINDOW_SIZE: Vec2 = Vec2::new(820., 580.);
 #[cfg(target_os = "linux")]
 pub static DENY_HIDING: LazyLock<bool> = LazyLock::new(|| std::env::var("WAYLAND_DISPLAY").is_ok());
 #[cfg(not(target_os = "linux"))]
@@ -117,8 +118,7 @@ fn start_ui(output_type: OutputType, hide_window: bool) {
     let native_options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size(WINDOW_SIZE)
-            .with_min_inner_size(WINDOW_SIZE)
-            .with_max_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE)
             .with_visible(!hide_window || *DENY_HIDING)
             .with_icon(app_icon),
         ..eframe::NativeOptions::default()

@@ -51,6 +51,7 @@ pub fn play(manager: &mut Inner, profile: &Profile) {
         let keys = key_times.len() as f32;
         let raw_wpm = (keys / 5.0) / (window_duration.as_secs_f32() / 60.0);
         smoothed_wpm = smoothed_wpm * 0.75 + raw_wpm * 0.25;
+        manager.telemetry.wpm_tenths.store((smoothed_wpm.clamp(0.0, 999.0) * 10.0) as u16, Ordering::Relaxed);
 
         let color = get_wpm_color(smoothed_wpm);
 

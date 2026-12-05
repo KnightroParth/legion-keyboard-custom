@@ -28,6 +28,7 @@ pub enum KeyboardBrightness {
 }
 
 impl KeyboardBrightness {
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn next(self) -> Self {
         match self {
             Self::Full => Self::Medium,
@@ -55,6 +56,7 @@ impl KeyboardBrightness {
 }
 
 /// One Super + Shift + Space press: next brightness level, re-sent to the keyboard. Does not save.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn step_brightness(settings: &mut Settings, manager: Option<&ManagerHandle>) -> String {
     settings.keyboard_brightness = settings.keyboard_brightness.next();
     settings.keyboard_brightness.apply();

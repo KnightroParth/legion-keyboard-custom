@@ -152,6 +152,7 @@ pub fn play(manager: &mut Inner, profile: &Profile, sensitivity: f32) {
             }
             
             let intensity = last_intensities[i];
+            manager.telemetry.audio_bands[i].store((intensity.clamp(0.0, 1.0) * 1000.0) as u16, Ordering::Relaxed);
             
             let brightness_mult = match profile.brightness {
                 crate::enums::Brightness::Low => 0.5,

@@ -10,22 +10,29 @@ use std::sync::{
 #[cfg(debug_assertions)]
 use eframe::egui::style::DebugOptions;
 use eframe::{
-    egui::{CentralPanel, Context, CornerRadius, Frame, Layout, RichText, ScrollArea, Style, TopBottomPanel, ViewportCommand},
+    egui::{CentralPanel, ComboBox, Context, CornerRadius, Frame, Layout, Margin, Pos2, Rect, RichText, ScrollArea, SidePanel, Slider, Stroke, Style, TopBottomPanel, Ui, ViewportCommand},
     emath::Align,
     epaint::{Color32, Vec2},
     CreationContext,
 };
 
 use egui_notify::Toasts;
-use strum::IntoEnumIterator;
+use legion_rgb_driver::SPEED_RANGE;
 use tray_icon::{menu::MenuEvent, MouseButton, MouseButtonState, TrayIconEvent};
 
 use crate::{
     cli::OutputType,
-    enums::Effects,
+    enums::{Brightness, Effects, SwipeMode},
     hotkey_service::{self, KeyboardBrightness, SharedSettings},
     hotkey_slots::{SlotTarget, SLOT_COUNT},
-    manager::{self, custom_effect::CustomEffect, profile::Profile, show_effect_ui, zone_animation::ZoneAnimation, EffectManager, ManagerCreationError},
+    manager::{
+        self,
+        custom_effect::CustomEffect,
+        profile::Profile,
+        show_effect_ui,
+        zone_animation::ZoneAnimation,
+        EffectManager, LiveTelemetry, ManagerCreationError,
+    },
     persist::Settings,
     tray::{QUIT_ID, SHOW_ID},
     DENY_HIDING,
@@ -33,15 +40,17 @@ use crate::{
 
 use self::{
     menu_bar::MenuBarState,
+    presets::PresetCatalog,
     saved_items::SavedItems,
     slot_manager::{SlotAction, SlotManager},
-    style::Theme,
+    style::{Theme, ACCENT_LEGION, ACCENT_SOFT, BG_CANVAS, BG_EXTREME, BG_SURFACE, BG_SURFACE_ALT, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY, WARNING_AMBER},
     zone_studio::{StudioAction, ZoneStudio},
 };
 
 mod keyboard_preview;
 mod menu_bar;
 mod modals;
+mod presets;
 mod saved_items;
 mod slot_manager;
 pub mod style;
@@ -208,6 +217,7 @@ pub struct App {
     win_hwnd: isize,
 
     manager: Option<EffectManager>,
+    telemetry: Option<Arc<LiveTelemetry>>,
     state_changed: bool,
     loaded_effect: LoadedEffect,
     current_profile: Profile,
@@ -225,6 +235,8 @@ pub struct App {
     editing_profile: Option<String>,
 
     tab: MainTab,
+    selected_zone: Option<usize>,
+    presets: PresetCatalog,
     slot_manager: SlotManager,
     studio: ZoneStudio,
 
@@ -298,6 +310,7 @@ impl App {
         };
 
         let manager = manager_result.ok();
+        let telemetry = manager.as_ref().map(EffectManager::telemetry);
 
         let settings: Settings = Settings::load();
         let Settings {
@@ -327,6 +340,7 @@ impl App {
             win_hwnd: 0,
 
             manager,
+            telemetry,
             state_changed: !lighting_off,
             loaded_effect: LoadedEffect::default(),
             current_profile,
@@ -341,12 +355,14 @@ impl App {
             editing_profile: None,
 
             tab: MainTab::Controls,
+            selected_zone: Some(0),
+            presets: PresetCatalog::load(),
             slot_manager: SlotManager::default(),
             studio: ZoneStudio::default(),
 
             menu_bar: MenuBarState::new(gui_tx_c),
             saved_items: SavedItems::new(profiles, effects),
-            global_rgb: [0; 3],
+            global_rgb: [0, 168, 232],
             theme: Theme::default(),
             toasts: Toasts::default(),
         };
@@ -592,29 +608,55 @@ impl eframe::App for App {
             self.exit_app(ctx);
         }
 
-        TopBottomPanel::top("top-panel").show(ctx, |ui| {
-            self.menu_bar
-                .show(ctx, ui, &mut self.current_profile, &mut self.loaded_effect, &mut self.state_changed, &mut self.toasts);
-        });
+        TopBottomPanel::top("top-panel")
+            .frame(
+                Frame::new()
+                    .fill(BG_EXTREME)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .inner_margin(Margin::symmetric(12, 6)),
+            )
+            .show(ctx, |ui| {
+                self.menu_bar
+                    .show(ctx, ui, &mut self.current_profile, &mut self.loaded_effect, &mut self.state_changed, &mut self.toasts);
+                ui.add_space(4.0);
+                self.show_top_tabs(ui);
+            });
+
+        TopBottomPanel::bottom("bottom-dock")
+            .frame(
+                Frame::new()
+                    .fill(BG_SURFACE)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .inner_margin(Margin::symmetric(14, 8)),
+            )
+            .show(ctx, |ui| {
+                self.show_bottom_dock(ctx, ui);
+            });
+
+        if self.tab == MainTab::Controls {
+            SidePanel::left("effects-sidebar")
+                .resizable(false)
+                .exact_width(196.0)
+                .frame(
+                    Frame::new()
+                        .fill(Color32::from_rgb(20, 22, 27))
+                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                        .inner_margin(Margin::symmetric(10, 12)),
+                )
+                .show(ctx, |ui| {
+                    self.show_effects_sidebar(ui);
+                });
+        }
 
         CentralPanel::default()
-            .frame(Frame::new().inner_margin(self.theme.spacing.large).fill(Color32::from_gray(26)))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    for (tab, label) in [(MainTab::Controls, "🎨 Effects & Profiles"), (MainTab::Slots, "⌨ Shortcut Slots"), (MainTab::Studio, "🎞 Zone Animation Studio")] {
-                        ui.selectable_value(&mut self.tab, tab, RichText::new(label).heading());
-                    }
-                });
-                ui.separator();
-                match self.tab {
-                    MainTab::Controls => {
-                        self.show_editing_banner(ui);
-                        ui.style_mut().spacing.item_spacing = Vec2::splat(self.theme.spacing.large);
-                        self.show_ui_elements(ctx, ui);
-                    }
-                    MainTab::Slots => self.show_slots_tab(ui),
-                    MainTab::Studio => self.show_studio_tab(ui),
+            .frame(Frame::new().inner_margin(Margin::same(14)).fill(BG_CANVAS))
+            .show(ctx, |ui| match self.tab {
+                MainTab::Controls => {
+                    self.show_editing_banner(ui);
+                    self.show_controls_workspace(ctx, ui);
                 }
+                MainTab::Slots => self.show_slots_tab(ui),
+                MainTab::Studio => self.show_studio_tab(ui),
             });
 
         if self.state_changed {
@@ -629,6 +671,16 @@ impl eframe::App for App {
         };
         if catalog_changed {
             self.save_settings();
+        }
+
+        // Smoothly animate live keyboard preview, spectrum bars, WPM badge, and preset cards while visible.
+        if self.visible.load(Ordering::Relaxed) && self.tab == MainTab::Controls {
+            let interval_ms = if !self.lighting_off && (!matches!(self.current_profile.effect, Effects::Static) || self.loaded_effect.is_playing() || self.active_animation.is_some()) {
+                33
+            } else {
+                50
+            };
+            ctx.request_repaint_after(Duration::from_millis(interval_ms));
         }
 
         self.handle_close_request(ctx);
@@ -649,7 +701,6 @@ impl eframe::App for App {
 impl App {
     fn configure_style(&self, ctx: &Context) {
         let style = Style {
-            // text_styles: text_utils::default_text_styles(),
             visuals: self.theme.visuals.clone(),
             #[cfg(debug_assertions)]
             debug: DebugOptions {
@@ -666,13 +717,24 @@ impl App {
             ..Style::default()
         };
 
-        // ctx.set_fonts(text_utils::get_font_def());
         ctx.set_style(style);
     }
 
     fn exit_app(&mut self, ctx: &Context) {
         self.has_tray.store(false, Ordering::SeqCst);
         ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
+    fn hide_to_tray(&mut self, ctx: &Context) {
+        if *DENY_HIDING || !self.has_tray.load(Ordering::Relaxed) {
+            return;
+        }
+        self.save_settings();
+        self.visible.store(false, Ordering::SeqCst);
+        #[cfg(not(target_os = "windows"))]
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        #[cfg(target_os = "windows")]
+        win_window::set_visible(self.win_hwnd, false);
     }
 
     /// Play a slot now (Apply button) and record it as the current cycle position.
@@ -740,36 +802,263 @@ impl App {
         self.push(true);
     }
 
-    fn show_ui_elements(&mut self, ctx: &Context, ui: &mut eframe::egui::Ui) {
-        ui.with_layout(Layout::left_to_right(Align::Center).with_cross_justify(true), |ui| {
-            ui.vertical(|ui| {
-                let can_tweak_colors = self.current_profile.effect.takes_color_array() && self.loaded_effect.is_none();
+    fn show_top_tabs(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 0.0);
+            for (tab, label) in [(MainTab::Controls, "Effects & Presets"), (MainTab::Slots, "Shortcut Slots"), (MainTab::Studio, "Zone Animation Studio")] {
+                let selected = self.tab == tab;
+                let text = RichText::new(label).strong().color(if selected { Color32::WHITE } else { TEXT_MUTED });
+                let btn = eframe::egui::Button::new(text)
+                    .fill(if selected { ACCENT_SOFT } else { Color32::TRANSPARENT })
+                    .stroke(if selected { Stroke::new(1.0, ACCENT_LEGION) } else { Stroke::NONE })
+                    .corner_radius(CornerRadius::same(6));
+                if ui.add(btn).clicked() {
+                    self.tab = tab;
+                }
+            }
 
-                let res = ui.add_enabled_ui(can_tweak_colors, |ui| {
-                    ui.style_mut().spacing.item_spacing = Vec2::splat(self.theme.spacing.medium);
-                    let response = ui.horizontal(|ui| {
-                        ui.style_mut().spacing.interact_size = Vec2::new(70.0, 50.0);
-
-                        for i in 0..4 {
-                            self.state_changed |= ui.color_edit_button_srgb(&mut self.current_profile.rgb_zones[i].rgb).changed();
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let power_label = if self.lighting_off { "Resume RGB" } else { "RGB Off" };
+                let power_fill = if self.lighting_off { Color32::from_rgb(75, 42, 42) } else { BG_SURFACE_ALT };
+                if ui
+                    .add(
+                        eframe::egui::Button::new(RichText::new(power_label).small().strong())
+                            .fill(power_fill)
+                            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(6)),
+                    )
+                    .clicked()
+                {
+                    if self.lighting_off {
+                        if let Some(anim) = self.active_animation.clone().and_then(|n| self.zone_animations.iter().find(|a| a.name == n).cloned()) {
+                            self.play_animation(anim);
+                            self.push(true);
+                        } else {
+                            if self.loaded_effect.is_playing() {
+                                self.loaded_effect.state = State::Queued;
+                            }
+                            self.state_changed = true;
                         }
+                    } else {
+                        self.lighting_off = true;
+                        if let Some(m) = self.manager.as_mut() {
+                            m.turn_off();
+                        }
+                        self.push(true);
+                    }
+                }
+
+                let status = self.active_mode_label();
+                Frame::new()
+                    .fill(BG_SURFACE)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(status).small().color(ACCENT_LEGION));
                     });
+            });
+        });
+    }
 
-                    ui.style_mut().spacing.interact_size = Vec2::new(response.response.rect.width(), 30.0);
-                    if ui.color_edit_button_srgb(&mut self.global_rgb).changed() {
-                        for i in 0..4 {
-                            self.current_profile.rgb_zones[i].rgb = self.global_rgb;
-                        }
+    fn show_effects_sidebar(&mut self, ui: &mut Ui) {
+        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+
+            self.sidebar_group(ui, "STATIC & AMBIENT", &[Effects::Static, Effects::AmbientLight, Effects::Pomodoro { duration_mins: 25 }]);
+
+            ui.add_space(8.0);
+            self.sidebar_group(
+                ui,
+                "DYNAMIC WAVES",
+                &[
+                    Effects::Wave,
+                    Effects::Smooth,
+                    Effects::Breath,
+                    Effects::SmoothWave {
+                        mode: SwipeMode::Change,
+                        clean_with_black: false,
+                    },
+                    Effects::Swipe {
+                        mode: SwipeMode::Change,
+                        clean_with_black: false,
+                    },
+                    Effects::OceanWave,
+                    Effects::Meteor,
+                ],
+            );
+
+            ui.add_space(8.0);
+            self.sidebar_group(
+                ui,
+                "REACTIVE",
+                &[
+                    Effects::Ripple,
+                    Effects::AudioVisualizer {
+                        sensitivity: 30.0,
+                        random_colors: true,
+                    },
+                    Effects::FrequencyVisualizer { sensitivity: 30.0 },
+                    Effects::WpmHeatMap,
+                ],
+            );
+
+            if !self.presets.presets.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new("CUSTOM PRESETS").small().strong().color(TEXT_MUTED));
+                ui.add_space(2.0);
+                let presets = self.presets.presets.clone();
+                for preset in presets {
+                    let name = preset.name.as_deref().unwrap_or("Preset");
+                    let selected = !self.lighting_off && self.loaded_effect.is_playing() && self.loaded_effect.effect == preset;
+                    if self.sidebar_button(ui, name, selected).clicked() {
+                        self.loaded_effect = LoadedEffect::queued(preset);
                         self.state_changed = true;
                     }
+                }
+            }
+        });
+    }
 
-                    response.response
+    fn sidebar_group(&mut self, ui: &mut Ui, title: &str, items: &[Effects]) {
+        ui.label(RichText::new(title).small().strong().color(TEXT_MUTED));
+        ui.add_space(2.0);
+        for &val in items {
+            let text: &'static str = val.into();
+            let selected = !self.lighting_off && self.loaded_effect.is_none() && self.active_animation.is_none() && self.current_profile.effect == val;
+            if self.sidebar_button(ui, text, selected).clicked() {
+                if self.current_profile.effect != val {
+                    self.current_profile.effect = val;
+                    if matches!(val, Effects::Meteor) {
+                        self.current_profile.speed = 2;
+                    } else if val.is_built_in() {
+                        self.current_profile.speed = self.current_profile.speed.clamp(*SPEED_RANGE.start(), *SPEED_RANGE.end());
+                    }
+                }
+                self.loaded_effect.state = State::None;
+                self.state_changed = true;
+            }
+        }
+    }
+
+    fn sidebar_button(&self, ui: &mut Ui, label: &str, selected: bool) -> eframe::egui::Response {
+        let width = ui.available_width();
+        let fill = if selected { ACCENT_SOFT } else { Color32::TRANSPARENT };
+        let stroke = if selected { Stroke::new(1.0, ACCENT_LEGION) } else { Stroke::NONE };
+        let text = RichText::new(label).color(if selected { Color32::WHITE } else { TEXT_PRIMARY });
+        let btn = eframe::egui::Button::new(text).min_size(Vec2::new(width, 26.0)).fill(fill).stroke(stroke).corner_radius(CornerRadius::same(6));
+        ui.with_layout(Layout::top_down_justified(Align::Min), |ui| ui.add(btn)).inner
+    }
+
+    fn show_controls_workspace(&mut self, ctx: &Context, ui: &mut Ui) {
+        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
+
+            // ── 1. Interactive 4-Zone Keyboard Hero ─────────────────────────
+            self.theme.card_frame().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("4-ZONE KEYBOARD PREVIEW").small().strong().color(TEXT_MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if self.loaded_effect.is_playing() && ui.small_button("Stop Preset").clicked() {
+                            self.loaded_effect.state = State::None;
+                            self.state_changed = true;
+                        } else if self.active_animation.is_some() && ui.small_button("Stop Animation").clicked() {
+                            self.active_animation = None;
+                            self.state_changed = true;
+                        }
+                        self.show_live_mini_visualizer(ui);
+                    });
                 });
+                ui.add_space(6.0);
 
-                ui.set_width(res.inner.rect.width());
+                let can_tweak_colors = !self.lighting_off && self.current_profile.effect.takes_color_array() && self.loaded_effect.is_none() && self.active_animation.is_none();
+                let colors = self.hero_colors(ui.input(|i| i.time));
+                let highlight = if can_tweak_colors { self.selected_zone } else { None };
+                if let Some(zone) = keyboard_preview::show(ui, &colors, highlight, can_tweak_colors) {
+                    self.selected_zone = Some(zone);
+                }
+            });
 
+            // ── 2. Zone Color Controls ──────────────────────────────────────
+            let can_tweak_colors = !self.lighting_off && self.current_profile.effect.takes_color_array() && self.loaded_effect.is_none() && self.active_animation.is_none();
+            self.theme.card_frame().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("ZONE COLORS").small().strong().color(TEXT_MUTED));
+                    if !can_tweak_colors {
+                        ui.label(RichText::new("(driven automatically by current mode)").small().color(TEXT_MUTED));
+                    }
+                });
+                ui.add_space(4.0);
+                ui.add_enabled_ui(can_tweak_colors, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                        for i in 0..4 {
+                            let is_sel = can_tweak_colors && self.selected_zone == Some(i);
+                            let border = if is_sel { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                            let fill = if is_sel { ACCENT_SOFT } else { BG_SURFACE_ALT };
+                            Frame::new()
+                                .fill(fill)
+                                .stroke(border)
+                                .corner_radius(CornerRadius::same(7))
+                                .inner_margin(Margin::symmetric(8, 5))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let label = format!("Z{}", i + 1);
+                                        if ui.selectable_label(is_sel, label).clicked() {
+                                            self.selected_zone = Some(i);
+                                        }
+                                        if ui.color_edit_button_srgb(&mut self.current_profile.rgb_zones[i].rgb).changed() {
+                                            self.selected_zone = Some(i);
+                                            self.state_changed = true;
+                                        }
+                                    });
+                                });
+                        }
+
+                        Frame::new()
+                            .fill(BG_SURFACE_ALT)
+                            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(7))
+                            .inner_margin(Margin::symmetric(8, 5))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("All").small().color(TEXT_MUTED));
+                                    if ui.color_edit_button_srgb(&mut self.global_rgb).changed() {
+                                        for i in 0..4 {
+                                            self.current_profile.rgb_zones[i].rgb = self.global_rgb;
+                                        }
+                                        self.state_changed = true;
+                                    }
+                                });
+                            });
+                    });
+                });
+            });
+
+            // ── 3. Effect Parameters Card ───────────────────────────────────
+            self.theme.card_frame().show(ui, |ui| {
+                let effect_title: &'static str = self.current_profile.effect.into();
+                ui.label(RichText::new(format!("PARAMETERS · {}", effect_title.to_uppercase())).small().strong().color(TEXT_MUTED));
+                ui.add_space(4.0);
                 self.show_effect_ui(ui);
+            });
 
+            // ── 4. Visual Custom-Effect Preset Cards ────────────────────────
+            self.theme.card_frame().show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("VISUAL PRESETS").small().strong().color(TEXT_MUTED));
+                    ui.label(RichText::new("(from custom-effects/)").small().color(TEXT_MUTED));
+                });
+                ui.add_space(6.0);
+                let active_preset = (!self.lighting_off && self.loaded_effect.is_playing()).then_some(&self.loaded_effect.effect);
+                if let Some(effect) = self.presets.show_cards(ui, active_preset) {
+                    self.loaded_effect = LoadedEffect::queued(effect);
+                    self.state_changed = true;
+                }
+            });
+
+            // ── 5. Saved Profiles, Animations & User Custom Effects ─────────
+            self.theme.card_frame().show(ui, |ui| {
                 let clicked = self.saved_items.show(
                     ctx,
                     ui,
@@ -788,172 +1077,334 @@ impl App {
                     self.push(true);
                 }
             });
+        });
+    }
 
-            ui.vertical_centered_justified(|ui| {
-                if self.loaded_effect.is_playing() && ui.button("Stop custom effect").clicked() {
-                    self.loaded_effect.state = State::None;
-                    self.state_changed = true;
-                }
+    fn show_live_mini_visualizer(&self, ui: &mut Ui) {
+        if self.lighting_off || !self.loaded_effect.is_none() || self.active_animation.is_some() {
+            return;
+        }
 
-                Frame {
-                    corner_radius: CornerRadius::same(6),
-                    fill: Color32::from_gray(20),
-                    ..Frame::default()
-                }
-                .show(ui, |ui| {
-                    ui.style_mut().spacing.item_spacing = self.theme.spacing.default;
-                    ScrollArea::vertical().show(ui, |ui| {
-                        ui.with_layout(Layout::top_down_justified(Align::Min), |ui| {
-                            for val in Effects::iter() {
-                                let text: &'static str = val.into();
-                                let selected = self.current_profile.effect == val;
-                                if ui.selectable_label(selected, text).clicked() {
-                                    if !selected {
-                                        self.current_profile.effect = match val {
-                                            Effects::AudioVisualizer { .. } => Effects::AudioVisualizer {
-                                                sensitivity: 30.0,
-                                                random_colors: true,
-                                            },
-                                            Effects::Pomodoro { .. } => Effects::Pomodoro { duration_mins: 25 },
-                                            Effects::FrequencyVisualizer { .. } => Effects::FrequencyVisualizer { sensitivity: 30.0 },
-                                            other => other,
-                                        };
-                                        if matches!(val, Effects::Meteor) {
-                                            self.current_profile.speed = 2;
-                                        }
-                                    }
-                                    self.state_changed = true;
-                                    self.loaded_effect.state = State::None;
-                                }
+        match self.current_profile.effect {
+            Effects::FrequencyVisualizer { .. } | Effects::AudioVisualizer { .. } => {
+                let bands = self.telemetry.as_ref().map(|t| t.read_audio_bands()).unwrap_or([0.0; 4]);
+                Frame::new()
+                    .fill(BG_EXTREME)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("SPECTRUM").small().color(TEXT_MUTED));
+                            let (rect, _) = ui.allocate_exact_size(Vec2::new(34.0, 14.0), eframe::egui::Sense::hover());
+                            let painter = ui.painter_at(rect);
+                            for (i, level) in bands.into_iter().enumerate() {
+                                let bar_h = (level.clamp(0.08, 1.0) * rect.height()).max(2.0);
+                                let x = rect.left() + i as f32 * 9.0;
+                                let bar = Rect::from_min_max(Pos2::new(x, rect.bottom() - bar_h), Pos2::new(x + 6.0, rect.bottom()));
+                                painter.rect_filled(bar, CornerRadius::same(2), ACCENT_LEGION);
                             }
                         });
                     });
+            }
+            Effects::WpmHeatMap => {
+                let wpm = self.telemetry.as_ref().map(|t| t.read_wpm()).unwrap_or(0.0);
+                let badge_col = if wpm < 25.0 {
+                    ACCENT_LEGION
+                } else if wpm < 55.0 {
+                    WARNING_AMBER
+                } else {
+                    Color32::from_rgb(255, 90, 70)
+                };
+                Frame::new()
+                    .fill(BG_EXTREME)
+                    .stroke(Stroke::new(1.0, badge_col))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(format!("{wpm:.0} WPM")).small().strong().color(badge_col));
+                    });
+            }
+            Effects::Pomodoro { duration_mins } => {
+                Frame::new()
+                    .fill(BG_EXTREME)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(format!("⏱ {duration_mins}m")).small().color(TEXT_PRIMARY));
+                    });
+            }
+            _ => {}
+        }
+    }
+
+    fn show_bottom_dock(&mut self, ctx: &Context, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 0.0);
+
+            // Profile quick-switcher
+            let current_name = if self.lighting_off {
+                "RGB Off".to_string()
+            } else if let Some(ref anim) = self.active_animation {
+                format!("🎞 {anim}")
+            } else if self.loaded_effect.is_playing() {
+                self.loaded_effect.effect.name.clone().unwrap_or_else(|| "Custom Preset".to_string())
+            } else {
+                self.current_profile.name.clone().unwrap_or_else(|| "Custom".to_string())
+            };
+
+            ui.label(RichText::new("Profile").small().color(TEXT_MUTED));
+            ComboBox::from_id_salt("dock-profile")
+                .width(120.0)
+                .selected_text(current_name)
+                .show_ui(ui, |ui| {
+                    if self.saved_items.profiles.is_empty() {
+                        ui.label("No saved profiles");
+                    }
+                    for prof in self.saved_items.profiles.clone() {
+                        let name = prof.name.as_deref().unwrap_or("Unnamed");
+                        let selected = self.active_animation.is_none() && self.loaded_effect.is_none() && self.current_profile == prof;
+                        if ui.selectable_label(selected, name).clicked() {
+                            self.current_profile = prof;
+                            self.loaded_effect.state = State::None;
+                            self.state_changed = true;
+                        }
+                    }
                 });
+
+            ui.separator();
+
+            // Effect brightness (Low / High)
+            let can_effect = !self.lighting_off && self.loaded_effect.is_none() && self.active_animation.is_none();
+            ui.add_enabled_ui(can_effect, |ui| {
+                ui.label(RichText::new("Brightness").small().color(TEXT_MUTED));
+                for b in [Brightness::Low, Brightness::High] {
+                    let text: &'static str = b.into();
+                    if ui.selectable_value(&mut self.current_profile.brightness, b, text).changed() {
+                        self.state_changed = true;
+                    }
+                }
             });
+
+            // Keyboard-wide output level (Dim / Med / Bright)
+            ui.separator();
+            ui.label(RichText::new("Level").small().color(TEXT_MUTED));
+            for level in [KeyboardBrightness::Dim, KeyboardBrightness::Medium, KeyboardBrightness::Full] {
+                if ui.selectable_label(self.keyboard_brightness == level, level.label()).clicked() && self.keyboard_brightness != level {
+                    self.keyboard_brightness = level;
+                    level.apply();
+                    self.push(true);
+                    if !self.lighting_off {
+                        if let Some(manager) = self.manager.as_ref() {
+                            if self.loaded_effect.is_playing() {
+                                manager.custom_effect(self.loaded_effect.effect.clone());
+                            } else {
+                                hotkey_service::restore(&self.shared.lock().unwrap(), &manager.handle());
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Animation speed
+            ui.separator();
+            let can_speed = can_effect && self.current_profile.effect.takes_speed();
+            let range = if self.current_profile.effect.is_built_in() { SPEED_RANGE } else { 1..=10 };
+            ui.add_enabled_ui(can_speed, |ui| {
+                ui.spacing_mut().slider_width = 72.0;
+                ui.label(RichText::new("Speed").small().color(TEXT_MUTED));
+                if ui.add(Slider::new(&mut self.current_profile.speed, range)).changed() {
+                    self.state_changed = true;
+                }
+            });
+
+            // Minimize to Tray action
+            if !*DENY_HIDING && self.has_tray.load(Ordering::Relaxed) {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .add(
+                            eframe::egui::Button::new(RichText::new("Hide to Tray").small())
+                                .fill(BG_SURFACE_ALT)
+                                .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                                .corner_radius(CornerRadius::same(6)),
+                        )
+                        .clicked()
+                    {
+                        self.hide_to_tray(ctx);
+                    }
+                });
+            }
         });
+    }
+
+    fn active_mode_label(&self) -> String {
+        if self.lighting_off {
+            "RGB Off".to_string()
+        } else if let Some(ref anim) = self.active_animation {
+            format!("Animation: {anim}")
+        } else if self.loaded_effect.is_playing() {
+            format!("Preset: {}", self.loaded_effect.effect.name.as_deref().unwrap_or("Custom"))
+        } else {
+            let name: &'static str = self.current_profile.effect.into();
+            format!("Active: {name}")
+        }
+    }
+
+    fn hero_colors(&self, time_secs: f64) -> [u8; 12] {
+        if self.lighting_off {
+            return [0; 12];
+        }
+        if self.active_animation.is_some() || self.loaded_effect.is_playing() {
+            return self.telemetry.as_ref().map(|t| t.read_zones()).unwrap_or([0; 12]);
+        }
+        match self.current_profile.effect {
+            Effects::Static => self.current_profile.rgb_array(),
+            Effects::Breath => {
+                let speed = f64::from(self.current_profile.speed.max(1));
+                let wave = ((time_secs * (0.8 + speed * 0.55)).sin() * 0.425 + 0.575) as f32;
+                let mut arr = self.current_profile.rgb_array();
+                for byte in &mut arr {
+                    *byte = (*byte as f32 * wave).round().clamp(0.0, 255.0) as u8;
+                }
+                arr
+            }
+            Effects::Smooth => {
+                let speed = f64::from(self.current_profile.speed.max(1));
+                let hue = ((time_secs * (0.08 + speed * 0.05)).fract()) as f32;
+                let rgb = hsv_to_rgb(hue, 1.0, 1.0);
+                [rgb[0], rgb[1], rgb[2], rgb[0], rgb[1], rgb[2], rgb[0], rgb[1], rgb[2], rgb[0], rgb[1], rgb[2]]
+            }
+            _ => self
+                .telemetry
+                .as_ref()
+                .map(|t| t.read_zones())
+                .unwrap_or_else(|| self.current_profile.rgb_array()),
+        }
     }
 
     fn show_editing_banner(&mut self, ui: &mut eframe::egui::Ui) {
         let Some(name) = self.editing_profile.clone() else { return };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Editing saved profile '{name}'")).strong());
-            if ui.button("💾 Save changes").clicked() {
-                let mut updated = self.current_profile.clone();
-                updated.name = Some(name.clone());
-                if let Some(slot) = self.saved_items.profiles.iter_mut().find(|p| p.name.as_deref() == Some(name.as_str())) {
-                    *slot = updated.clone();
-                    self.current_profile = updated;
-                    self.save_settings();
-                    self.toasts.success(format!("Saved '{name}'"));
-                } else {
-                    self.toasts.error(format!("Profile '{name}' no longer exists"));
-                }
-                self.editing_profile = None;
-            }
-            if ui.button("Done").clicked() {
-                self.editing_profile = None;
-            }
-        });
+        Frame::new()
+            .fill(ACCENT_SOFT)
+            .stroke(Stroke::new(1.0, ACCENT_LEGION))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Editing saved profile '{name}'")).strong());
+                    if ui.button("Save changes").clicked() {
+                        let mut updated = self.current_profile.clone();
+                        updated.name = Some(name.clone());
+                        if let Some(slot) = self.saved_items.profiles.iter_mut().find(|p| p.name.as_deref() == Some(name.as_str())) {
+                            *slot = updated.clone();
+                            self.current_profile = updated;
+                            self.save_settings();
+                            self.toasts.success(format!("Saved '{name}'"));
+                        } else {
+                            self.toasts.error(format!("Profile '{name}' no longer exists"));
+                        }
+                        self.editing_profile = None;
+                    }
+                    if ui.button("Done").clicked() {
+                        self.editing_profile = None;
+                    }
+                });
+            });
+        ui.add_space(8.0);
     }
 
     fn show_slots_tab(&mut self, ui: &mut eframe::egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label("Keyboard brightness:");
-            let mut level = self.keyboard_brightness;
-            for option in [KeyboardBrightness::Dim, KeyboardBrightness::Medium, KeyboardBrightness::Full] {
-                ui.selectable_value(&mut level, option, option.label());
-            }
-            #[cfg(target_os = "linux")]
-            ui.label(RichText::new(format!("({} steps through these)", crate::shortcut_listener::BRIGHTNESS_LABEL)).weak());
-            if level != self.keyboard_brightness {
-                self.keyboard_brightness = level;
-                level.apply();
-                if !self.lighting_off {
-                    if let Some(manager) = self.manager.as_ref() {
-                        hotkey_service::restore(&self.shared.lock().unwrap(), &manager.handle());
+        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            self.theme.card_frame().show(ui, |ui| {
+                let action = self.slot_manager.show(
+                    ui,
+                    &self.hotkey_slots,
+                    &self.saved_items.profiles,
+                    &self.zone_animations,
+                    self.hotkey_cycle_index,
+                    self.lighting_off,
+                    SHORTCUT_LABEL,
+                );
+                match action {
+                    Some(SlotAction::Save(slots)) => {
+                        self.hotkey_slots = slots;
+                        // Re-derive the position: the slot that was active may now hold something else.
+                        self.hotkey_cycle_index = self.hotkey_slots.iter().position(|slot| match slot {
+                            SlotTarget::Profile(n) => self.active_animation.is_none() && self.current_profile.name.as_deref() == Some(n.as_str()),
+                            SlotTarget::Animation(n) => self.active_animation.as_deref() == Some(n.as_str()),
+                            SlotTarget::Empty => false,
+                        });
+                        self.save_settings();
+                        self.toasts.success("Shortcut slots saved");
                     }
+                    Some(SlotAction::Apply(index, target)) => {
+                        // Apply what is shown in the row, even if the slot edits are not saved yet.
+                        if self.hotkey_slots[index] != target {
+                            let saved = std::mem::replace(&mut self.hotkey_slots[index], target);
+                            self.apply_slot(index);
+                            self.hotkey_slots[index] = saved;
+                            self.hotkey_cycle_index = None;
+                            self.push(true);
+                        } else {
+                            self.apply_slot(index);
+                        }
+                    }
+                    Some(SlotAction::EditProfile(name)) => {
+                        if let Some(profile) = self.saved_items.profiles.iter().find(|p| p.name.as_deref() == Some(name.as_str())).cloned() {
+                            self.current_profile = profile;
+                            self.loaded_effect.state = State::None;
+                            self.state_changed = true;
+                            self.editing_profile = Some(name);
+                            self.tab = MainTab::Controls;
+                        }
+                    }
+                    Some(SlotAction::EditAnimation(name)) => {
+                        if let Some(animation) = self.zone_animations.iter().find(|a| a.name == name) {
+                            self.studio.open(animation);
+                            self.tab = MainTab::Studio;
+                        }
+                    }
+                    None => {}
                 }
-                self.push(true);
-            }
+                ui.add_space(8.0);
+                ui.label(RichText::new("Fn + Space itself is handled by the keyboard firmware and is not visible to the OS, so it cannot trigger this cycle.").small().color(TEXT_MUTED));
+            });
         });
-        ui.add_space(4.0);
-        let action = self.slot_manager.show(
-            ui,
-            &self.hotkey_slots,
-            &self.saved_items.profiles,
-            &self.zone_animations,
-            self.hotkey_cycle_index,
-            self.lighting_off,
-            SHORTCUT_LABEL,
-        );
-        match action {
-            Some(SlotAction::Save(slots)) => {
-                self.hotkey_slots = slots;
-                // Re-derive the position: the slot that was active may now hold something else.
-                self.hotkey_cycle_index = self.hotkey_slots.iter().position(|slot| match slot {
-                    SlotTarget::Profile(n) => self.active_animation.is_none() && self.current_profile.name.as_deref() == Some(n.as_str()),
-                    SlotTarget::Animation(n) => self.active_animation.as_deref() == Some(n.as_str()),
-                    SlotTarget::Empty => false,
-                });
-                self.save_settings();
-                self.toasts.success("Shortcut slots saved");
-            }
-            Some(SlotAction::Apply(index, target)) => {
-                // Apply what is shown in the row, even if the slot edits are not saved yet.
-                if self.hotkey_slots[index] != target {
-                    let saved = std::mem::replace(&mut self.hotkey_slots[index], target);
-                    self.apply_slot(index);
-                    self.hotkey_slots[index] = saved;
-                    self.hotkey_cycle_index = None;
-                    self.push(true);
-                } else {
-                    self.apply_slot(index);
-                }
-            }
-            Some(SlotAction::EditProfile(name)) => {
-                if let Some(profile) = self.saved_items.profiles.iter().find(|p| p.name.as_deref() == Some(name.as_str())).cloned() {
-                    self.current_profile = profile;
-                    self.loaded_effect.state = State::None;
-                    self.state_changed = true;
-                    self.editing_profile = Some(name);
-                    self.tab = MainTab::Controls;
-                }
-            }
-            Some(SlotAction::EditAnimation(name)) => {
-                if let Some(animation) = self.zone_animations.iter().find(|a| a.name == name) {
-                    self.studio.open(animation);
-                    self.tab = MainTab::Studio;
-                }
-            }
-            None => {}
-        }
-        ui.add_space(8.0);
-        ui.small("Fn + Space itself is handled by the keyboard firmware and is not visible to the OS, so it cannot trigger this cycle.");
     }
 
     fn show_studio_tab(&mut self, ui: &mut eframe::egui::Ui) {
-        ui.small("This keyboard has 4 RGB zones (hardware limit). Each frame sets one colour per zone; single keys or text cannot be lit.");
-        match self.studio.show(ui, &mut self.zone_animations, &mut self.hotkey_slots, &mut self.toasts) {
-            Some(StudioAction::Apply(animation)) => {
-                // An unsaved draft can be applied but will not be resumed after a restart.
-                let saved = self.zone_animations.iter().any(|a| a == &animation);
-                self.play_animation(animation);
-                if !saved {
-                    self.active_animation = None;
+        ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            self.theme.card_frame().show(ui, |ui| {
+                ui.label(
+                    RichText::new("This keyboard has 4 RGB zones (hardware limit). Each frame sets one colour per zone; single keys or text cannot be lit.")
+                        .small()
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(4.0);
+                match self.studio.show(ui, &mut self.zone_animations, &mut self.hotkey_slots, &mut self.toasts) {
+                    Some(StudioAction::Apply(animation)) => {
+                        // An unsaved draft can be applied but will not be resumed after a restart.
+                        let saved = self.zone_animations.iter().any(|a| a == &animation);
+                        self.play_animation(animation);
+                        if !saved {
+                            self.active_animation = None;
+                        }
+                        self.hotkey_cycle_index = None;
+                        self.save_settings();
+                    }
+                    Some(StudioAction::Persist) => {
+                        self.slot_manager.reset();
+                        self.save_settings();
+                    }
+                    None => {}
                 }
-                self.hotkey_cycle_index = None;
-                self.save_settings();
-            }
-            Some(StudioAction::Persist) => {
-                self.slot_manager.reset();
-                self.save_settings();
-            }
-            None => {}
-        }
+            });
+        });
     }
 
     fn show_effect_ui(&mut self, ui: &mut eframe::egui::Ui) {
-        ui.add_enabled_ui(self.loaded_effect.is_none(), |ui| {
+        ui.add_enabled_ui(!self.lighting_off && self.loaded_effect.is_none() && self.active_animation.is_none(), |ui| {
             show_effect_ui(ui, &mut self.current_profile, &mut self.state_changed, &self.theme);
         });
     }
@@ -988,14 +1439,28 @@ impl App {
 
     fn handle_close_request(&mut self, ctx: &Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !*DENY_HIDING && self.has_tray.load(Ordering::Relaxed) {
-            self.save_settings();
-
-            self.visible.store(false, Ordering::SeqCst);
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            #[cfg(not(target_os = "windows"))]
-            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
-            #[cfg(target_os = "windows")]
-            win_window::set_visible(self.win_hwnd, false);
+            self.hide_to_tray(ctx);
         }
     }
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [u8; 3] {
+    let h6 = h * 6.0;
+    let sector = h6.floor() as i32;
+    let f = h6 - sector as f32;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - s * f);
+    let t = v * (1.0 - s * (1.0 - f));
+
+    let (r, g, b) = match sector.rem_euclid(6) {
+        0 => (v, t, p),
+        1 => (q, v, p),
+        2 => (p, v, t),
+        3 => (p, q, v),
+        4 => (t, p, v),
+        _ => (v, p, q),
+    };
+
+    [(r * 255.0).round() as u8, (g * 255.0).round() as u8, (b * 255.0).round() as u8]
 }

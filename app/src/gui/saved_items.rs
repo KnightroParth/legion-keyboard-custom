@@ -1,9 +1,14 @@
-use eframe::egui::{Color32, Context, CornerRadius, Frame, RichText, ScrollArea, Ui};
+use eframe::egui::{self, Color32, Context, CornerRadius, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, Vec2};
 use egui_modal::Modal;
 
 use crate::manager::{custom_effect::CustomEffect, profile::Profile, zone_animation::ZoneAnimation};
 
-use super::{style::SpacingStyle, LoadedEffect, State};
+use super::{
+    keyboard_preview,
+    presets::sample_effect_colors,
+    style::{SpacingStyle, ACCENT_LEGION, ACCENT_SOFT, BG_SURFACE_ALT, BORDER_SUBTLE, TEXT_MUTED, TEXT_PRIMARY},
+    LoadedEffect, State,
+};
 
 #[derive(Clone)]
 pub struct SavedItems {
@@ -93,36 +98,36 @@ impl SavedItems {
     }
 
     pub fn show_header(&mut self, ctx: &Context, ui: &mut Ui, current_profile: &mut Profile, loaded_effect: &mut LoadedEffect) {
-        ui.selectable_value(&mut self.tab, Tab::Profiles, RichText::new("Profiles").heading());
-        ui.selectable_value(&mut self.tab, Tab::CustomEffects, RichText::new("Custom Effects").heading());
+        ui.selectable_value(&mut self.tab, Tab::Profiles, RichText::new("Saved Profiles & Animations").strong());
+        ui.selectable_value(&mut self.tab, Tab::CustomEffects, RichText::new("Saved Custom Effects").strong());
 
         let profile_modal = self.setup_profile_modal(ctx, current_profile);
         let effect_modal = self.setup_effect_modal(ctx, loaded_effect);
 
         match self.tab {
             Tab::Profiles => {
-                if ui.button("+").clicked() {
+                if ui.button("+ Save Current").clicked() {
                     self.new_item_name.clear();
                     profile_modal.open();
                 }
-                if ui.button("-").clicked() {
+                if ui.button("- Delete").clicked() {
                     self.profiles.retain(|prof| prof != current_profile);
                 }
             }
             Tab::CustomEffects => {
-                if loaded_effect.is_playing() && ui.button("+").clicked() {
+                if loaded_effect.is_playing() && ui.button("+ Save Playing").clicked() {
                     self.new_item_name.clear();
                     effect_modal.open();
                 }
 
-                if ui.button("-").clicked() {
+                if ui.button("- Delete").clicked() {
                     self.custom_effects.retain(|effect| effect != &loaded_effect.effect);
                 }
             }
         }
     }
 
-    /// Shows the saved profiles (followed by the zone animations) or the custom effects.
+    /// Shows the saved profiles (followed by the zone animations) or the saved custom effects.
     /// Returns the zone animation the user clicked, if any.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
@@ -130,6 +135,7 @@ impl SavedItems {
         active_animation: Option<&str>,
     ) -> Option<ZoneAnimation> {
         let mut clicked_animation = None;
+        let time_secs = ui.input(|i| i.time);
         ui.scope(|ui: &mut Ui| {
             ui.style_mut().spacing.item_spacing = spacing.default;
 
@@ -137,61 +143,111 @@ impl SavedItems {
                 self.show_header(ctx, ui, current_profile, loaded_effect);
             });
 
-            Frame {
-                corner_radius: CornerRadius::same(6),
-                fill: Color32::from_gray(20),
-                ..Frame::default()
-            }
-            .show(ui, |ui| {
-                ui.set_height(ui.available_height());
+            ui.add_space(4.0);
 
-                ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| match self.tab {
-                    Tab::Profiles => {
-                        if self.profiles.is_empty() && animations.is_empty() {
-                            ui.centered_and_justified(|ui| ui.label("No profiles added"));
-                        } else {
-                            ui.horizontal_wrapped(|ui| {
-                                for prof in self.profiles.iter() {
-                                    let name = prof.name.as_deref().unwrap_or("Unnamed");
-                                    let selected = active_animation.is_none() && current_profile == prof;
-                                    if ui.selectable_label(selected, name).clicked() {
-                                        *current_profile = prof.clone();
-                                        *changed = true;
-                                        loaded_effect.state = State::None;
-                                    };
+            ScrollArea::vertical().max_height(155.0).auto_shrink([false, true]).show(ui, |ui| match self.tab {
+                Tab::Profiles => {
+                    if self.profiles.is_empty() && animations.is_empty() {
+                        ui.label(RichText::new("No saved profiles yet — click '+ Save Current' above.").color(TEXT_MUTED));
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                            for (idx, prof) in self.profiles.iter().enumerate() {
+                                let name = prof.name.as_deref().unwrap_or("Unnamed");
+                                let selected = active_animation.is_none() && loaded_effect.is_none() && current_profile == prof;
+                                let fill = if selected { ACCENT_SOFT } else { BG_SURFACE_ALT };
+                                let stroke = if selected { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                                let card = Frame::new()
+                                    .fill(fill)
+                                    .stroke(stroke)
+                                    .corner_radius(CornerRadius::same(7))
+                                    .inner_margin(Margin::symmetric(8, 6))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            keyboard_preview::swatches(ui, &prof.rgb_array(), 10.0);
+                                            ui.label(RichText::new(name).color(if selected { Color32::WHITE } else { TEXT_PRIMARY }));
+                                        });
+                                    });
+                                let resp = ui.interact(card.response.rect, ui.id().with(("saved-profile", idx, name)), Sense::click());
+                                if resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                 }
-                            });
-                            if !animations.is_empty() {
-                                ui.add_space(6.0);
-                                ui.label(RichText::new("Zone animations (edit in the Zone Animation Studio tab)").small().weak());
-                                ui.horizontal_wrapped(|ui| {
-                                    for animation in animations {
-                                        let selected = active_animation == Some(animation.name.as_str());
-                                        if ui.selectable_label(selected, format!("🎞 {}", animation.name)).clicked() {
-                                            clicked_animation = Some(animation.clone());
-                                        }
-                                    }
-                                });
+                                if resp.clicked() {
+                                    *current_profile = prof.clone();
+                                    *changed = true;
+                                    loaded_effect.state = State::None;
+                                }
                             }
-                        }
-                    }
-                    Tab::CustomEffects => {
-                        if self.custom_effects.is_empty() {
-                            ui.centered_and_justified(|ui| ui.label("No custom effects added"));
-                        } else {
+                        });
+                        if !animations.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Zone animations (edit in Zone Animation Studio)").small().color(TEXT_MUTED));
                             ui.horizontal_wrapped(|ui| {
-                                for effect in self.custom_effects.iter() {
-                                    let name = effect.name.as_deref().unwrap_or("Unnamed");
-                                    if ui.selectable_value(&mut loaded_effect.effect, effect.clone(), name).clicked() {
-                                        *changed = true;
-                                        loaded_effect.effect = effect.clone();
-                                        loaded_effect.state = State::Queued;
-                                    };
+                                ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                                for (idx, animation) in animations.iter().enumerate() {
+                                    let selected = active_animation == Some(animation.name.as_str());
+                                    let fill = if selected { ACCENT_SOFT } else { BG_SURFACE_ALT };
+                                    let stroke = if selected { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                                    let (sample_colors, _) = animation.sample((time_secs * 1000.0) as u64);
+                                    let card = Frame::new()
+                                        .fill(fill)
+                                        .stroke(stroke)
+                                        .corner_radius(CornerRadius::same(7))
+                                        .inner_margin(Margin::symmetric(8, 6))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                keyboard_preview::swatches(ui, &sample_colors, 10.0);
+                                                ui.label(RichText::new(format!("🎞 {}", animation.name)).color(if selected { Color32::WHITE } else { TEXT_PRIMARY }));
+                                            });
+                                        });
+                                    let resp = ui.interact(card.response.rect, ui.id().with(("saved-anim", idx, &animation.name)), Sense::click());
+                                    if resp.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    if resp.clicked() {
+                                        clicked_animation = Some(animation.clone());
+                                    }
                                 }
                             });
                         }
                     }
-                });
+                }
+                Tab::CustomEffects => {
+                    if self.custom_effects.is_empty() {
+                        ui.label(RichText::new("No saved custom effects yet.").color(TEXT_MUTED));
+                    } else {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(6.0);
+                            for (idx, effect) in self.custom_effects.iter().enumerate() {
+                                let name = effect.name.as_deref().unwrap_or("Unnamed");
+                                let selected = loaded_effect.is_playing() && &loaded_effect.effect == effect;
+                                let fill = if selected { ACCENT_SOFT } else { BG_SURFACE_ALT };
+                                let stroke = if selected { Stroke::new(1.5, ACCENT_LEGION) } else { Stroke::new(1.0, BORDER_SUBTLE) };
+                                let colors = sample_effect_colors(effect, time_secs);
+                                let card = Frame::new()
+                                    .fill(fill)
+                                    .stroke(stroke)
+                                    .corner_radius(CornerRadius::same(7))
+                                    .inner_margin(Margin::symmetric(8, 6))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            keyboard_preview::swatches(ui, &colors, 10.0);
+                                            ui.label(RichText::new(name).color(if selected { Color32::WHITE } else { TEXT_PRIMARY }));
+                                        });
+                                    });
+                                let resp = ui.interact(card.response.rect, ui.id().with(("saved-effect", idx, name)), Sense::click());
+                                if resp.hovered() {
+                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if resp.clicked() {
+                                    *changed = true;
+                                    loaded_effect.effect = effect.clone();
+                                    loaded_effect.state = State::Queued;
+                                }
+                            }
+                        });
+                    }
+                }
             });
         });
         clicked_animation

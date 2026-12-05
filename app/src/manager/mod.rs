@@ -7,7 +7,7 @@ use legion_rgb_driver::{BaseEffects, Keyboard, SPEED_RANGE};
 use profile::Profile;
 use single_instance::SingleInstance;
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering},
     thread,
     time::Duration,
 };
@@ -35,11 +35,57 @@ pub enum ManagerCreationError {
     InstanceAlreadyRunning,
 }
 
+/// Lock-free live lighting and reactive telemetry shared with the GUI preview.
+pub struct LiveTelemetry {
+    pub zones: Arc<[AtomicU32; 4]>,
+    pub audio_bands: [AtomicU16; 4],
+    pub wpm_tenths: AtomicU16,
+}
+
+impl Default for LiveTelemetry {
+    fn default() -> Self {
+        Self {
+            zones: Arc::new([AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)]),
+            audio_bands: [AtomicU16::new(0), AtomicU16::new(0), AtomicU16::new(0), AtomicU16::new(0)],
+            wpm_tenths: AtomicU16::new(0),
+        }
+    }
+}
+
+impl LiveTelemetry {
+    pub fn read_zones(&self) -> [u8; 12] {
+        let mut out = [0u8; 12];
+        for (i, slot) in self.zones.iter().enumerate() {
+            let packed = slot.load(Ordering::Relaxed);
+            out[i * 3] = ((packed >> 16) & 0xFF) as u8;
+            out[i * 3 + 1] = ((packed >> 8) & 0xFF) as u8;
+            out[i * 3 + 2] = (packed & 0xFF) as u8;
+        }
+        out
+    }
+
+    pub fn read_audio_bands(&self) -> [f32; 4] {
+        std::array::from_fn(|i| f32::from(self.audio_bands[i].load(Ordering::Relaxed)) / 1000.0)
+    }
+
+    pub fn read_wpm(&self) -> f32 {
+        f32::from(self.wpm_tenths.load(Ordering::Relaxed)) / 10.0
+    }
+
+    pub fn clear_reactive(&self) {
+        for band in &self.audio_bands {
+            band.store(0, Ordering::Relaxed);
+        }
+        self.wpm_tenths.store(0, Ordering::Relaxed);
+    }
+}
+
 /// Manager wrapper
 pub struct EffectManager {
     pub tx: Sender<Message>,
     inner_handle: Option<JoinHandle<()>>,
     stop_signals: StopSignals,
+    telemetry: Arc<LiveTelemetry>,
 }
 
 #[derive(Clone)]
@@ -60,6 +106,7 @@ struct Inner {
     keyboard: Keyboard,
     rx: Receiver<Message>,
     stop_signals: StopSignals,
+    telemetry: Arc<LiveTelemetry>,
     last_profile: Profile,
     operation_mode: OperationMode,
     // Can't drop this else it stops "reserving" whatever underlying implementation identifier it uses
@@ -87,11 +134,13 @@ impl EffectManager {
             return Err(ManagerCreationError::InstanceAlreadyRunning.into());
         }
 
-        let keyboard = legion_rgb_driver::get_keyboard(stop_signals.keyboard_stop_signal.clone())
+        let telemetry = Arc::new(LiveTelemetry::default());
+        let mut keyboard = legion_rgb_driver::get_keyboard(stop_signals.keyboard_stop_signal.clone())
             .change_context(ManagerCreationError::AcquireKeyboard)
             .attach_printable("Ensure that you have a supported model and that the application has access to it.")
             .attach_printable("On Linux, you may need to configure additional permissions")
             .attach_printable("https://github.com/KnightroParth/legion-keyboard-custom/blob/main/docs/Fedora-Guide.md#keyboard-permissions-udev-rules")?;
+        keyboard.set_color_observer(telemetry.zones.clone());
 
         let (tx, rx) = crossbeam_channel::unbounded::<Message>();
 
@@ -99,6 +148,7 @@ impl EffectManager {
             keyboard,
             rx,
             stop_signals: stop_signals.clone(),
+            telemetry: telemetry.clone(),
             last_profile: Profile::default(),
             operation_mode,
             single_instance,
@@ -139,9 +189,14 @@ impl EffectManager {
             tx,
             inner_handle: Some(inner_handle),
             stop_signals,
+            telemetry,
         };
 
         Ok(manager)
+    }
+
+    pub fn telemetry(&self) -> Arc<LiveTelemetry> {
+        self.telemetry.clone()
     }
 
     pub fn handle(&self) -> ManagerHandle {
@@ -204,7 +259,8 @@ impl Inner {
         if self.keyboard.refresh().is_ok() {
             return true;
         }
-        if let Ok(kb) = legion_rgb_driver::get_keyboard(self.stop_signals.keyboard_stop_signal.clone()) {
+        if let Ok(mut kb) = legion_rgb_driver::get_keyboard(self.stop_signals.keyboard_stop_signal.clone()) {
+            kb.set_color_observer(self.telemetry.zones.clone());
             self.keyboard = kb;
             return true;
         }
@@ -212,6 +268,7 @@ impl Inner {
     }
 
     fn turn_off(&mut self) {
+        self.telemetry.clear_reactive();
         if !self.reconnect_if_needed() {
             eprintln!("Keyboard HID communication error: device unavailable.");
             return;
@@ -228,6 +285,7 @@ impl Inner {
     }
 
     fn play_zone_animation(&mut self, animation: &ZoneAnimation) {
+        self.telemetry.clear_reactive();
         self.stop_signals.store_false();
         if !self.reconnect_if_needed() {
             eprintln!("Keyboard HID communication error: device unavailable.");
@@ -274,6 +332,7 @@ impl Inner {
     }
 
     fn set_profile(&mut self, mut profile: Profile) {
+        self.telemetry.clear_reactive();
         self.last_profile = profile.clone();
         self.stop_signals.store_false();
 
@@ -367,6 +426,7 @@ impl Inner {
     }
 
     fn custom_effect(&mut self, custom_effect: &CustomEffect) {
+        self.telemetry.clear_reactive();
         self.stop_signals.store_false();
         if !self.reconnect_if_needed() {
             eprintln!("Keyboard HID communication error: device unavailable.");
