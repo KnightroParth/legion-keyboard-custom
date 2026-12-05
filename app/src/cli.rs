@@ -209,6 +209,10 @@ fn parse_cli() -> Result<CliOutput, CliError> {
                 save,
             } => {
                 let effect = match effect {
+                    Effects::AudioVisualizer { sensitivity, .. } if sensitivity <= 0.0 => Effects::AudioVisualizer {
+                        sensitivity: 30.0,
+                        random_colors: true,
+                    },
                     Effects::FrequencyVisualizer { sensitivity } if sensitivity <= 0.0 => Effects::FrequencyVisualizer { sensitivity: 30.0 },
                     Effects::Pomodoro { duration_mins: 0 } => Effects::Pomodoro { duration_mins: 25 },
                     other => other,

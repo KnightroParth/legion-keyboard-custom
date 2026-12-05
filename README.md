@@ -20,12 +20,13 @@ Based on 4JX's [L5P-Keyboard-RGB](https://github.com/4JX/L5P-Keyboard-RGB).
 - **SmoothWave**: Smooth wave implementation.
 - **Swipe**: Transitions colors from side to side.
 - **Ripple**: Interactive key-press ripple effect.
+- **Audio Visualizer**: Volume & beat-reactive lighting with optional random colors.
 - **Frequency Visualizer**: FFT frequency-band audio visualizer.
 - **WPM Heat Map**: Displays typing speed.
 - **Ocean Wave / Meteor**: Environmental effects.
 - **Pomodoro**: Productivity timer.
 
-> Looking for **Lightning**, **Fire**, **Audio Visualizer**, or **System Monitor**? Downloadable JSON presets (`lightning.json`, `fire.json`) and archived modules are available in [`custom-effects/`](custom-effects/) — open the `.json` files directly in the app via **Effect → Open**.
+> Looking for **Lightning**, **Fire**, or **System Monitor**? Downloadable JSON presets (`lightning.json`, `fire.json`) and archived modules are available in [`custom-effects/`](custom-effects/) — open the `.json` files directly in the app via **Effect → Open**.
 
 ## Screenshots
 

@@ -810,6 +810,10 @@ impl App {
                                 if ui.selectable_label(selected, text).clicked() {
                                     if !selected {
                                         self.current_profile.effect = match val {
+                                            Effects::AudioVisualizer { .. } => Effects::AudioVisualizer {
+                                                sensitivity: 30.0,
+                                                random_colors: true,
+                                            },
                                             Effects::Pomodoro { .. } => Effects::Pomodoro { duration_mins: 25 },
                                             Effects::FrequencyVisualizer { .. } => Effects::FrequencyVisualizer { sensitivity: 30.0 },
                                             other => other,

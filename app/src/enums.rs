@@ -19,6 +19,12 @@ pub enum Effects {
         clean_with_black: bool,
     },
     Ripple,
+    AudioVisualizer {
+        #[serde(default = "default_sensitivity")]
+        sensitivity: f32,
+        #[serde(default = "default_random_colors")]
+        random_colors: bool,
+    },
     WpmHeatMap,
     OceanWave,
     Meteor,
@@ -38,6 +44,10 @@ fn default_pomodoro_duration() -> u32 {
 
 fn default_sensitivity() -> f32 {
     30.0
+}
+
+fn default_random_colors() -> bool {
+    true
 }
 
 #[derive(Default, Debug, Clone, Copy, Serialize, Deserialize, EnumIter, EnumString, PartialEq)]
@@ -62,6 +72,7 @@ impl Effects {
                 | Self::Breath
                 | Self::Swipe { .. }
                 | Self::Ripple
+                | Self::AudioVisualizer { .. }
                 | Self::OceanWave
                 | Self::Meteor
                 | Self::Pomodoro { .. }
@@ -82,6 +93,7 @@ impl Effects {
                 | Self::SmoothWave { .. }
                 | Self::Swipe { .. }
                 | Self::Ripple
+                | Self::AudioVisualizer { .. }
                 | Self::OceanWave
                 | Self::Meteor
                 | Self::FrequencyVisualizer { .. }

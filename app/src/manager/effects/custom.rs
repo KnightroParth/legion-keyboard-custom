@@ -9,7 +9,8 @@ use crate::{
     manager::{profile::Profile, Inner},
 };
 
-/// Smooth software HSV rainbow wave to avoid hardware EC stutter at low speeds.
+/// Smooth 60 FPS wide rainbow wave so only ~2 neighboring colors cross the 4 zones at once
+/// (matching hardware Wave without EC low-speed stutter or SmoothWave's 4-color block look).
 pub fn play_wave(manager: &mut Inner, profile: &Profile) {
     let stop_signals = manager.stop_signals.clone();
     let start_time = Instant::now();
@@ -17,21 +18,23 @@ pub fn play_wave(manager: &mut Inner, profile: &Profile) {
     let mut has_sent = false;
 
     let cycles_per_sec = match profile.speed.clamp(1, 4) {
-        1 => 0.14,
-        2 => 0.28,
-        3 => 0.50,
-        _ => 0.85,
+        1 => 0.10_f64,
+        2 => 0.20_f64,
+        3 => 0.35_f64,
+        _ => 0.55_f64,
     };
 
     while !stop_signals.manager_stop_signal.load(Ordering::SeqCst) {
-        let elapsed = start_time.elapsed().as_secs_f32();
+        let elapsed = start_time.elapsed().as_secs_f64();
+        let travel = elapsed * cycles_per_sec;
         let mut final_arr = [0u8; 12];
 
         for i in 0..4 {
-            let zone_offset = i as f32 * 0.25;
+            // ~0.065 hue shift per zone (~70 deg across all 4 zones) keeps ~2 colors on the keyboard at once.
+            let zone_offset = i as f64 * 0.065;
             let hue = match profile.direction {
-                Direction::Left => (elapsed * cycles_per_sec + zone_offset).rem_euclid(1.0),
-                Direction::Right => (zone_offset - elapsed * cycles_per_sec).rem_euclid(1.0),
+                Direction::Left => (travel + zone_offset).rem_euclid(1.0) as f32,
+                Direction::Right => (zone_offset - travel).rem_euclid(1.0) as f32,
             };
             let rgb = hsv_to_rgb(hue, 1.0, 1.0);
             final_arr[i * 3] = rgb[0];
@@ -39,11 +42,15 @@ pub fn play_wave(manager: &mut Inner, profile: &Profile) {
             final_arr[i * 3 + 2] = rgb[2];
         }
 
-        if let Err(err) = apply_brightness_and_send(manager, profile, &final_arr, &mut last_sent, &mut has_sent) {
-            eprintln!("Wave HID error: {err}");
-            break;
+        if !has_sent || final_arr != last_sent {
+            if let Err(err) = manager.keyboard.set_colors_to(&final_arr) {
+                eprintln!("Wave HID error: {err}");
+                break;
+            }
+            last_sent = final_arr;
+            has_sent = true;
         }
-        thread::sleep(Duration::from_millis(33)); // ~30 FPS
+        thread::sleep(Duration::from_millis(16)); // ~60 FPS
     }
 }
 

@@ -16,6 +16,4 @@ legion-kb-rgb custom-effect -p custom-effects/fire.json
 
 ## Archived Dynamic Effects (`legacy-modules/`)
 
-`AudioVisualizer` and `SystemMonitor` read live OS audio and CPU/RAM telemetry, so they cannot be represented as static JSON keyframe files. Their original Rust implementations (alongside `lightning.rs` and `fire.rs`) are preserved in [`legacy-modules/`](legacy-modules/) for developers.
-
-- Looking for audio-reactive lighting? Use the built-in **FrequencyVisualizer** effect — it uses FFT frequency bands (bass / mids / highs) and is significantly smoother and more responsive than the old `AudioVisualizer`.
+`SystemMonitor` reads live CPU/RAM telemetry, so it cannot be represented as a static JSON keyframe file. Its original Rust implementation (alongside `lightning.rs` and `fire.rs`) is preserved in [`legacy-modules/`](legacy-modules/) for developers.
