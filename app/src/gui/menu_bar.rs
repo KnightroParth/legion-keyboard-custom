@@ -10,7 +10,7 @@ use std::{path::PathBuf, time::Duration};
 const REPO_URL: &str = "https://github.com/KnightroParth/legion-keyboard-custom";
 
 use crate::{
-    gui::modals,
+    gui::{easter_egg::EasterEgg, modals},
     manager::{custom_effect::CustomEffect, profile::Profile},
     DENY_HIDING,
 };
@@ -22,6 +22,7 @@ pub struct MenuBarState {
     load_profile_dialog: FileDialog,
     load_effect_dialog: FileDialog,
     save_profile_dialog: FileDialog,
+    easter_egg: EasterEgg,
 }
 
 impl MenuBarState {
@@ -39,6 +40,7 @@ impl MenuBarState {
             load_profile_dialog: FileDialog::open_file(None).default_size(Vec2::splat(300.0)),
             load_effect_dialog: FileDialog::open_file(custom_effects_dir).default_size(Vec2::splat(300.0)),
             save_profile_dialog: FileDialog::save_file(None).default_size(Vec2::splat(300.0)),
+            easter_egg: EasterEgg::new(),
         }
     }
 
@@ -47,6 +49,7 @@ impl MenuBarState {
         self.handle_load_profile(ctx, current_profile, changed, toasts);
         self.handle_save_profile(ctx, current_profile, toasts);
         self.handle_load_effect(ctx, current_effect, changed, toasts);
+        self.easter_egg.show(ctx);
     }
 
     fn handle_load_profile(&mut self, ctx: &Context, current_profile: &mut Profile, changed: &mut bool, toasts: &mut Toasts) {
@@ -132,7 +135,7 @@ impl MenuBarState {
                 }
             });
 
-            let about_modal = modals::about(ctx);
+            let about_modal = modals::about(ctx, &mut self.easter_egg);
             if ui.button("About").clicked() {
                 about_modal.open();
             }

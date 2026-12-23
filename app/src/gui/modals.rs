@@ -79,7 +79,7 @@ pub fn manager_error(ctx: &Context) -> bool {
     exit_app
 }
 
-pub fn about(ctx: &Context) -> Modal {
+pub fn about(ctx: &Context, easter_egg: &mut super::easter_egg::EasterEgg) -> Modal {
     let modal = Modal::new(ctx, "about_modal");
 
     modal.show(|ui| {
@@ -104,7 +104,12 @@ pub fn about(ctx: &Context) -> Modal {
                 });
             });
 
-            modal.body(ui, format!("Version {}", env!("CARGO_PKG_VERSION")));
+            let version = ui.add(
+                eframe::egui::Label::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).sense(eframe::egui::Sense::click()),
+            );
+            if version.clicked() {
+                easter_egg.register_version_click();
+            }
             ui.small("Disclaimer: Provided as-is without warranty. Use at your own risk; the authors are not liable for any damages.");
         });
 

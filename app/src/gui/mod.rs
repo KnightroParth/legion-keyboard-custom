@@ -1,6 +1,6 @@
 use std::{process, thread, time::Duration};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
 use device_query::{DeviceQuery, Keycode};
 
 use std::sync::{
@@ -48,6 +48,7 @@ use self::{
 };
 
 mod keyboard_preview;
+mod easter_egg;
 mod menu_bar;
 mod modals;
 mod presets;
@@ -121,9 +122,12 @@ mod win_window {
         fn BringWindowToTop(h_wnd: *mut core::ffi::c_void) -> i32;
         fn SetForegroundWindow(h_wnd: *mut core::ffi::c_void) -> i32;
         fn PostMessageW(h_wnd: *mut core::ffi::c_void, msg: u32, w_param: usize, l_param: isize) -> i32;
+        fn GetAsyncKeyState(v_key: i32) -> i16;
     }
 
     const WM_CLOSE: u32 = 0x0010;
+    const VK_LWIN: i32 = 0x5B;
+    const VK_RMENU: i32 = 0xA5;
 
     unsafe extern "system" fn enum_thread_window_cb(hwnd: *mut core::ffi::c_void, l_param: isize) -> i32 {
         let mut buf = [0u16; 64];
@@ -202,6 +206,10 @@ mod win_window {
                 PostMessageW(hwnd, WM_CLOSE, 0, 0);
             }
         }
+    }
+
+    pub fn is_cycle_shortcut_pressed() -> bool {
+        unsafe { (GetAsyncKeyState(VK_LWIN) as u16 & 0x8000) != 0 && (GetAsyncKeyState(VK_RMENU) as u16 & 0x8000) != 0 }
     }
 }
 
@@ -549,7 +557,31 @@ impl App {
                 }
             });
 
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_os = "windows")]
+            thread::spawn(move || {
+                let mut lock_switching = false;
+                loop {
+                    if win_window::is_cycle_shortcut_pressed() {
+                        if !lock_switching {
+                            let result = {
+                                let mut settings = shared.lock().unwrap();
+                                let result = hotkey_service::cycle(&mut settings, handle.as_ref());
+                                settings.save();
+                                result
+                            };
+                            eprintln!("Legion RGB hotkey: {result}");
+                            let _ = gui_tx_c.send(GuiMessage::HotkeyApplied);
+                            ctx.request_repaint();
+                            lock_switching = true;
+                        }
+                    } else {
+                        lock_switching = false;
+                    }
+                    thread::sleep(Duration::from_millis(50));
+                }
+            });
+
+            #[cfg(all(not(target_os = "linux"), not(target_os = "windows")))]
             thread::spawn(move || {
                 let state = device_query::DeviceState::new();
                 let mut lock_switching = false;
@@ -674,14 +706,12 @@ impl eframe::App for App {
             self.save_settings();
         }
 
-        // Smoothly animate live keyboard preview, spectrum bars, WPM badge, and preset cards while visible.
-        if self.visible.load(Ordering::Relaxed) && self.tab == MainTab::Controls {
-            let interval_ms = if !self.lighting_off && (!matches!(self.current_profile.effect, Effects::Static) || self.loaded_effect.is_playing() || self.active_animation.is_some()) {
-                33
-            } else {
-                50
-            };
-            ctx.request_repaint_after(Duration::from_millis(interval_ms));
+        // Only animate at 30 FPS when the window is visible, not minimized, and an active effect/preset/animation needs live updates.
+        let minimized = ctx.input(|i| i.viewport().minimized.unwrap_or(false));
+        let needs_live_repaint = !self.lighting_off
+            && (!matches!(self.current_profile.effect, Effects::Static) || self.loaded_effect.is_playing() || self.active_animation.is_some());
+        if self.visible.load(Ordering::Relaxed) && !minimized && self.tab == MainTab::Controls && needs_live_repaint {
+            ctx.request_repaint_after(Duration::from_millis(33));
         }
 
         self.handle_close_request(ctx);
@@ -909,12 +939,15 @@ impl App {
                 ui.add_space(8.0);
                 ui.label(RichText::new("CUSTOM PRESETS").small().strong().color(TEXT_MUTED));
                 ui.add_space(2.0);
-                let presets = self.presets.presets.clone();
-                for preset in presets {
-                    let name = preset.name.as_deref().unwrap_or("Preset");
-                    let selected = !self.lighting_off && self.loaded_effect.is_playing() && self.loaded_effect.effect == preset;
-                    if self.sidebar_button(ui, name, selected).clicked() {
-                        self.loaded_effect = LoadedEffect::queued(preset);
+                for idx in 0..self.presets.presets.len() {
+                    let clicked = {
+                        let preset = &self.presets.presets[idx];
+                        let name = preset.name.as_deref().unwrap_or("Preset");
+                        let selected = !self.lighting_off && self.loaded_effect.is_playing() && &self.loaded_effect.effect == preset;
+                        self.sidebar_button(ui, name, selected).clicked()
+                    };
+                    if clicked {
+                        self.loaded_effect = LoadedEffect::queued(self.presets.presets[idx].clone());
                         self.state_changed = true;
                     }
                 }

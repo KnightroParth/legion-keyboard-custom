@@ -182,7 +182,27 @@ impl EffectManager {
 
         let inner_handle = match operation_mode {
             OperationMode::Cli => effect_thread_loop!(inner.rx.try_recv().ok()),
-            OperationMode::Gui => effect_thread_loop!(inner.rx.try_iter().last()),
+            OperationMode::Gui => thread::spawn(move || {
+                while let Ok(first) = inner.rx.recv() {
+                    let mut latest = first;
+                    for msg in inner.rx.try_iter() {
+                        if matches!(latest, Message::Exit) {
+                            break;
+                        }
+                        latest = msg;
+                    }
+                    match latest {
+                        Message::Profile { profile } => inner.set_profile(profile),
+                        Message::CustomEffect { effect } => inner.custom_effect(&effect),
+                        Message::ZoneAnimation { animation } => inner.play_zone_animation(&animation),
+                        Message::Off => inner.turn_off(),
+                        Message::Exit => {
+                            inner.on_exit();
+                            break;
+                        }
+                    }
+                }
+            }),
         };
 
         let manager = Self {

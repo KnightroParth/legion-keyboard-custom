@@ -13,6 +13,7 @@ result
 
 # Other
 things.md
+resources_for_easteregg/
 *.json
 !vcpkg.json
 !custom-effects/*.json
